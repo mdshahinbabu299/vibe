@@ -11,7 +11,7 @@ fi
 certificate() {
     local apk="$1" report digest
     report="$("$build_tools" verify --min-sdk-version 24 --print-certs "$apk")" || return
-    digest="$(awk -F ': ' 'tolower($1) ~ /certificate sha-256 digest$/ { print $2; exit }' <<< "$report")"
+    digest="$(awk 'tolower($0) ~ /certificate sha-256 digest:/ { sub(/^.*digest:[[:space:]]*/, ""); print; exit }' <<< "$report")"
     digest="$(tr -d '[:space:]:' <<< "$digest")"
     if [[ ! "$digest" =~ ^[[:xdigit:]]{64}$ ]]; then
         echo "::error::Could not read the signing certificate from $apk" >&2

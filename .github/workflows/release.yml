@@ -7,9 +7,9 @@ on:
   workflow_dispatch:
     inputs:
       operation:
-        description: Create a signed draft or publish a reviewed Vibe draft
+        description: Build, recover a draft from saved APKs, or publish a reviewed draft
         type: choice
-        options: [build, publish]
+        options: [build, stage, publish]
         required: true
         default: build
       version:
@@ -18,6 +18,9 @@ on:
         required: true
       changelog:
         description: What's new (required when building, one change per line)
+        type: string
+      build_run:
+        description: GitHub Actions run ID with the signed APK artifacts (only for stage)
         type: string
 
 permissions:
@@ -146,22 +149,47 @@ jobs:
 
   stage:
     needs: [prepare, build]
+    if: always() && !cancelled() && github.event_name == 'workflow_dispatch' && (inputs.operation == 'stage' || (inputs.operation == 'build' && needs.build.result == 'success'))
+    env:
+      APK_RUN_ID: ${{ inputs.operation == 'stage' && inputs.build_run || github.run_id }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
+      actions: read
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
+          fetch-depth: 0
           persist-credentials: false
+      - name: Locate the exact source used to build the signed APKs
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VIBE_OPERATION: ${{ inputs.operation }}
+        run: |
+          set -euo pipefail
+          [[ "$VIBE_VERSION" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]
+          source_sha="$GITHUB_SHA"
+          if [[ "$VIBE_OPERATION" == stage ]]; then
+            [[ "$APK_RUN_ID" =~ ^[0-9]+$ && "$APK_RUN_ID" != "$GITHUB_RUN_ID" ]]
+            gh run view "$APK_RUN_ID" --repo "$GITHUB_REPOSITORY" --json workflowName,headSha,jobs > "$RUNNER_TEMP/vibe-run.json"
+            jq -e '.workflowName == "Vibe Release" and ([.jobs[] | select((.name == "Build arm64" or .name == "Build chroot" or .name == "Build x86_64") and .conclusion == "success")] | length == 3)' "$RUNNER_TEMP/vibe-run.json"
+            source_sha="$(jq -r .headSha "$RUNNER_TEMP/vibe-run.json")"
+            git merge-base --is-ancestor "$source_sha" "$GITHUB_SHA"
+          fi
+          echo "VIBE_SOURCE_SHA=$source_sha" >> "$GITHUB_ENV"
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: vibe-metadata
           path: ${{ runner.temp }}/vibe-metadata
+          github-token: ${{ github.token }}
+          run-id: ${{ env.APK_RUN_ID }}
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           pattern: vibe-apk-*
           path: output
           merge-multiple: true
+          github-token: ${{ github.token }}
+          run-id: ${{ env.APK_RUN_ID }}
       - name: Verify the APK manifests and signatures
         env:
           GH_TOKEN: ${{ secrets.VIBE_RELEASE_TOKEN || github.token }}
@@ -173,22 +201,25 @@ jobs:
           GH_TOKEN: ${{ secrets.VIBE_RELEASE_TOKEN || github.token }}
         run: |
           set -euo pipefail
-          git submodule update --init --depth 1 termux-am termux-terminal-emulator
+          built_source="$RUNNER_TEMP/vibe-built-source"
+          git worktree add --detach "$built_source" "$VIBE_SOURCE_SHA"
+          git -C "$built_source" submodule update --init --depth 1 termux-am termux-terminal-emulator
           source_dir="$RUNNER_TEMP/vibe-source"
           mkdir -p "$source_dir"
-          git archive HEAD | tar -x -C "$source_dir"
+          git -C "$built_source" archive HEAD | tar -x -C "$source_dir"
           for module in termux-am termux-terminal-emulator; do
             mkdir -p "$source_dir/$module"
-            git -C "$module" archive HEAD | tar -x -C "$source_dir/$module"
+            git -C "$built_source/$module" archive HEAD | tar -x -C "$source_dir/$module"
           done
           cp "$RUNNER_TEMP/vibe-metadata/version.json" version.json
+          test "$(python3 scripts/release_version.py name)" = "$VIBE_VERSION"
           cp version.json "$source_dir/version.json"
           cp "$RUNNER_TEMP/vibe-metadata/netcap.json" "$source_dir/netcap/release.json"
           tar -czf "output/Vibe-v$VIBE_VERSION-source.tar.gz" -C "$RUNNER_TEMP" vibe-source
           python3 scripts/release_version.py changelog > "$RUNNER_TEMP/vibe-release-notes.md"
           target=()
           if [[ "$RELEASE_REPO" == "$GITHUB_REPOSITORY" ]]; then
-            target=(--target "$GITHUB_SHA")
+            target=(--target "$VIBE_SOURCE_SHA")
           fi
           gh release create "$VIBE_TAG" --repo "$RELEASE_REPO" "${target[@]}" \
             --draft --title "Vibe $VIBE_VERSION" --notes-file "$RUNNER_TEMP/vibe-release-notes.md" \
