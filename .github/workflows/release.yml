@@ -219,7 +219,13 @@ jobs:
           python3 scripts/release_version.py changelog > "$RUNNER_TEMP/vibe-release-notes.md"
           target=()
           if [[ "$RELEASE_REPO" == "$GITHUB_REPOSITORY" ]]; then
-            target=(--target "$VIBE_SOURCE_SHA")
+            tag_ref="refs/tags/$VIBE_TAG"
+            if git show-ref --verify --quiet "$tag_ref"; then
+              test "$(git rev-parse "$tag_ref^{commit}")" = "$VIBE_SOURCE_SHA"
+              target=(--verify-tag)
+            else
+              target=(--target "$VIBE_SOURCE_SHA")
+            fi
           fi
           gh release create "$VIBE_TAG" --repo "$RELEASE_REPO" "${target[@]}" \
             --draft --title "Vibe $VIBE_VERSION" --notes-file "$RUNNER_TEMP/vibe-release-notes.md" \
