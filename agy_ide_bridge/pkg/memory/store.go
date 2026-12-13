@@ -462,7 +462,7 @@ func (m *Manager) restoreLocked(id string, prev *string) error {
 func (m *Manager) writeIndexLocked() {
 	all := m.allLocked()
 	var b strings.Builder
-	b.WriteString("# AntiGem agent memory\n\n")
+	b.WriteString("# Vibe agent memory\n\n")
 	b.WriteString("Every memory, one line each: file · mode · description · last updated. Open a file to read it in full.\n")
 	if len(all) == 0 {
 		b.WriteString("\nNo memories saved yet.\n")

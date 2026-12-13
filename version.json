@@ -1,10 +1,10 @@
 {
-  "version_code": 1001,
-  "version_name": "1.0.1",
+  "version_code": 1002,
+  "version_name": "1.0.2",
   "min_supported_version_code": 1000,
   "changelog": [
-    "Renamed the built-in Linux environment and its Settings controls to Vibe.",
-    "Removed the upstream donation entry from Vibe Settings."
+    "Use Vibe for the Where agents run status in the main Settings list.",
+    "Identify Vibe consistently in the first-message app context, including the local package and project directory."
   ],
   "is_critical": false
 }

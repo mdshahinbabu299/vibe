@@ -125,7 +125,7 @@ object GlobalContext {
     val runsOnPhone: Boolean
         get() = runPlace == RunPlace.ANTIGEM || runPlace == RunPlace.CHROOT
 
-    /** The agents can read files in the app's own folder: only in AntiGem's built-in environment (not the chroot, a server or a PC). */
+    /** The agents can read files in the app's own folder: only in Vibe's built-in environment (not the chroot, a server or a PC). */
     val canReadAppFiles: Boolean
         get() = runPlace == RunPlace.ANTIGEM
 
@@ -139,7 +139,8 @@ object GlobalContext {
             RunPlace.ANTIGEM -> {
                 append("- Android, in the Vibe app's built-in Linux environment (Termux packages), as the app's own user. There is no sudo; /tmp, /usr and /etc are not usable.\n")
                 append("- Temporary files: use \$TMPDIR ($filesDir/usr/tmp), never /tmp. Install packages with `pkg install <name>`.\n")
-                append("- Home is \$HOME ($filesDir/home); phone storage is /sdcard.\n")
+                append("- Android app package: ${BuildConfig.APPLICATION_ID}.\n")
+                append("- Home is \$HOME ($filesDir/home); projects are in $filesDir/home/projects. Phone storage is /sdcard.\n")
                 append("- Root & phone access: the phone may be rooted (`su -c '…'`), connected to adb (`adb shell …`) or have Shizuku (`rish -c '…'`). Never use any of them on your own; only when the user asks you to.\n\n")
             }
             RunPlace.CHROOT -> {
@@ -158,7 +159,7 @@ object GlobalContext {
             }
             RunPlace.PC -> {
                 val pc = AuthPreferences.pcOverride?.pcName?.takeIf { it.isNotBlank() }
-                append("- On the user's computer${pc?.let { " ($it)" } ?: ""}, through AntiGem for VS Code: right now the user reads and answers on their phone (AntiGem's Connect to PC). Paths are paths on that computer.\n")
+                append("- On the user's computer${pc?.let { " ($it)" } ?: ""}, through the VS Code companion: the user reads and answers in Vibe on their phone (Connect to PC). Paths are paths on that computer.\n")
                 append(ROOT_RULE)
                 append("\n")
             }
