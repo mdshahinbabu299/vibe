@@ -1,7 +1,7 @@
 ---
 branch: vibe
 milestone: M3
-ci_run_id: 49111385034
+ci_run_id: 49122442830
 retry: 0/5
 status: green
 completed:
@@ -23,6 +23,8 @@ completed:
   - Verified the public update feed reports version 1.0.1 and version code 1001.
   - Published Vibe 1.0.2 with the branded runtime status and first-message context.
   - Verified the package ID and the signing certificate against the previous Vibe release in build 49109600556.
+  - Published Vibe 1.0.3 with first-party release, safety and issue links.
+  - Removed the historical import workflow and the development checkout's upstream Git remote.
 next:
   - Test first-run Linux setup and a future in-app update on a physical phone.
 blocker: none
