@@ -21,7 +21,7 @@ on:
         type: string
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: vibe-release
@@ -35,32 +35,22 @@ env:
   ORG_GRADLE_PROJECT_vibeReleaseRepository: ${{ vars.VIBE_RELEASE_REPOSITORY || github.repository }}
 
 jobs:
-  release:
-    if: github.event_name == 'workflow_dispatch'
+  prepare:
+    if: github.event_name == 'workflow_dispatch' && inputs.operation == 'build'
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
-          fetch-depth: 0
           persist-credentials: false
-
-      - name: Load the version of the latest published Vibe release
+      - name: Prepare version metadata
         env:
           GH_TOKEN: ${{ secrets.VIBE_RELEASE_TOKEN || github.token }}
         run: |
           set -euo pipefail
           [[ "$VIBE_VERSION" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]
-          gh api "repos/$RELEASE_REPO" --jq .full_name
-          latest="$(gh release view --repo "$RELEASE_REPO" --json tagName --jq .tagName 2>/dev/null || true)"
-          if [[ "$latest" == vibe-v* ]]; then
-            gh release download "$latest" --repo "$RELEASE_REPO" -p version.json -O "$RUNNER_TEMP/published-version.json"
-          fi
-
-      - name: Prepare the new version
-        if: inputs.operation == 'build'
-        env:
-          GH_TOKEN: ${{ secrets.VIBE_RELEASE_TOKEN || github.token }}
-        run: |
+          bash scripts/check_vibe_latest.sh "$RUNNER_TEMP/published-version.json"
           if gh release view "$VIBE_TAG" --repo "$RELEASE_REPO" >/dev/null 2>&1; then
             echo "::error::A release for $VIBE_TAG already exists."
             exit 1
@@ -71,33 +61,64 @@ jobs:
             exit 1
           fi
           python3 scripts/vibe_release.py prepare version.json "$RUNNER_TEMP/published-version.json"
-          python3 scripts/release_version.py changelog > "$RUNNER_TEMP/vibe-release-notes.md"
-          git submodule update --init --depth 1 termux-am termux-terminal-emulator
 
-      - if: inputs.operation == 'build'
-        uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4.9.1
-        with:
-          distribution: temurin
-          java-version: '21'
-
-      - if: inputs.operation == 'build'
-        uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
         with:
           go-version-file: agy_ide_bridge/go.mod
-
-      - if: inputs.operation == 'build'
-        uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a # v4.4.3
-
       - name: Prepare the network engine download
-        if: inputs.operation == 'build'
         env:
           NETCAP_REPO: ${{ vars.VIBE_RELEASE_REPOSITORY || github.repository }}
           GH_TOKEN: ${{ secrets.VIBE_RELEASE_TOKEN || github.token }}
         run: bash scripts/netcap_release/netcap_release.sh ci
+      - name: Collect build metadata
+        run: |
+          mkdir -p "$RUNNER_TEMP/vibe-metadata"
+          cp version.json "$RUNNER_TEMP/vibe-metadata/version.json"
+          cp netcap/release.json "$RUNNER_TEMP/vibe-metadata/netcap.json"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: vibe-metadata
+          path: ${{ runner.temp }}/vibe-metadata
+          if-no-files-found: error
 
-      - name: Build and sign all three APKs
-        if: inputs.operation == 'build'
+  build:
+    needs: prepare
+    name: Build ${{ matrix.variant }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - variant: arm64
+            flags: ''
+            suffix: ''
+          - variant: chroot
+            flags: '--chroot'
+            suffix: '-chroot'
+          - variant: x86_64
+            flags: '--x86_64'
+            suffix: '-x86_64'
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - run: git submodule update --init --depth 1 termux-am termux-terminal-emulator
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4.9.1
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
+        with:
+          go-version-file: agy_ide_bridge/go.mod
+      - uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a # v4.4.3
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: vibe-metadata
+          path: ${{ runner.temp }}/vibe-metadata
+      - name: Build and sign APK
         env:
+          VIBE_FLAGS: ${{ matrix.flags }}
           VIBE_KEYSTORE_BASE64: ${{ secrets.VIBE_KEYSTORE_BASE64 }}
           VIBE_KEYSTORE_PASSWORD: ${{ secrets.VIBE_KEYSTORE_PASSWORD }}
           VIBE_KEY_ALIAS: ${{ secrets.VIBE_KEY_ALIAS }}
@@ -108,45 +129,51 @@ jobs:
           : "${VIBE_KEYSTORE_PASSWORD:?Add the Vibe keystore password}"
           : "${VIBE_KEY_ALIAS:?Add the Vibe signing key alias}"
           : "${VIBE_KEY_PASSWORD:?Add the Vibe signing key password}"
+          cp "$RUNNER_TEMP/vibe-metadata/version.json" version.json
+          cp "$RUNNER_TEMP/vibe-metadata/netcap.json" netcap/release.json
           umask 077
           trap 'rm -f app/release.jks' EXIT
           printf '%s' "$VIBE_KEYSTORE_BASE64" | base64 --decode > app/release.jks
           chmod +x gradlew scripts/build_all_apks.sh
-          ./scripts/build_all_apks.sh --release
-          ./scripts/build_all_apks.sh --release --chroot
-          ./scripts/build_all_apks.sh --release --x86_64
+          flags=()
+          if [[ -n "$VIBE_FLAGS" ]]; then flags+=("$VIBE_FLAGS"); fi
+          ./scripts/build_all_apks.sh --release "${flags[@]}"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: vibe-apk-${{ matrix.variant }}
+          path: output/Vibe-v${{ inputs.version }}${{ matrix.suffix }}.apk
+          if-no-files-found: error
 
-      - name: Verify the Vibe package and signing certificate
-        if: inputs.operation == 'build'
+  stage:
+    needs: [prepare, build]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: vibe-metadata
+          path: ${{ runner.temp }}/vibe-metadata
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          pattern: vibe-apk-*
+          path: output
+          merge-multiple: true
+      - name: Verify the APK manifests and signatures
         env:
           GH_TOKEN: ${{ secrets.VIBE_RELEASE_TOKEN || github.token }}
         run: |
-          set -euo pipefail
-          apksigner="$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -n 1)"
-          certificate() {
-            "$apksigner" verify --print-certs "$1" |
-              awk -F ': ' '/^Signer #1 certificate SHA-256 digest:/ { print $2 }'
-          }
-          signer="$(certificate "output/Vibe-v$VIBE_VERSION.apk")"
-          test -n "$signer"
-          for suffix in "" "-chroot" "-x86_64"; do
-            apk="output/Vibe-v$VIBE_VERSION$suffix.apk"
-            test "$(apkanalyzer manifest application-id "$apk")" = "ai.vibeapp"
-            test "$(certificate "$apk")" = "$signer"
-          done
-          if [[ -f "$RUNNER_TEMP/published-version.json" ]]; then
-            previous="$(python3 scripts/release_version.py name "$RUNNER_TEMP/published-version.json")"
-            gh release download "vibe-v$previous" --repo "$RELEASE_REPO" \
-              -p "Vibe-v$previous.apk" -O "$RUNNER_TEMP/installed-vibe.apk"
-            test "$(certificate "$RUNNER_TEMP/installed-vibe.apk")" = "$signer"
-          fi
-
+          bash scripts/check_vibe_latest.sh "$RUNNER_TEMP/published-version.json"
+          bash scripts/verify_vibe_apks.sh "$RUNNER_TEMP/published-version.json"
       - name: Create a draft with the APKs and build source
-        if: inputs.operation == 'build'
         env:
           GH_TOKEN: ${{ secrets.VIBE_RELEASE_TOKEN || github.token }}
         run: |
           set -euo pipefail
+          git submodule update --init --depth 1 termux-am termux-terminal-emulator
           source_dir="$RUNNER_TEMP/vibe-source"
           mkdir -p "$source_dir"
           git archive HEAD | tar -x -C "$source_dir"
@@ -154,9 +181,11 @@ jobs:
             mkdir -p "$source_dir/$module"
             git -C "$module" archive HEAD | tar -x -C "$source_dir/$module"
           done
+          cp "$RUNNER_TEMP/vibe-metadata/version.json" version.json
           cp version.json "$source_dir/version.json"
-          cp netcap/release.json "$source_dir/netcap/release.json"
+          cp "$RUNNER_TEMP/vibe-metadata/netcap.json" "$source_dir/netcap/release.json"
           tar -czf "output/Vibe-v$VIBE_VERSION-source.tar.gz" -C "$RUNNER_TEMP" vibe-source
+          python3 scripts/release_version.py changelog > "$RUNNER_TEMP/vibe-release-notes.md"
           target=()
           if [[ "$RELEASE_REPO" == "$GITHUB_REPOSITORY" ]]; then
             target=(--target "$GITHUB_SHA")
@@ -166,12 +195,22 @@ jobs:
             "output/Vibe-v$VIBE_VERSION.apk" "output/Vibe-v$VIBE_VERSION-chroot.apk" \
             "output/Vibe-v$VIBE_VERSION-x86_64.apk" "output/Vibe-v$VIBE_VERSION-source.tar.gz" version.json
 
+  publish:
+    if: github.event_name == 'workflow_dispatch' && inputs.operation == 'publish'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
       - name: Publish the reviewed release as the in-app update
-        if: inputs.operation == 'publish'
         env:
           GH_TOKEN: ${{ secrets.VIBE_RELEASE_TOKEN || github.token }}
         run: |
           set -euo pipefail
+          [[ "$VIBE_VERSION" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]
+          bash scripts/check_vibe_latest.sh "$RUNNER_TEMP/published-version.json"
           release_assets="$(gh release view "$VIBE_TAG" --repo "$RELEASE_REPO" --json assets --jq '.assets[] | select(.size > 0) | .name')"
           for suffix in "" "-chroot" "-x86_64"; do
             grep -Fxq "Vibe-v$VIBE_VERSION$suffix.apk" <<< "$release_assets"
