@@ -1,0 +1,10 @@
+{
+  "version_code": 1001,
+  "version_name": "1.0.1",
+  "min_supported_version_code": 1000,
+  "changelog": [
+    "Renamed the built-in Linux environment and its Settings controls to Vibe.",
+    "Removed the upstream donation entry from Vibe Settings."
+  ],
+  "is_critical": false
+}
