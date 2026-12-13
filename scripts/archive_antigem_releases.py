@@ -107,8 +107,16 @@ def main():
     separate_source = repo.casefold() != os.environ["GITHUB_REPOSITORY"].casefold()
     original = releases(UPSTREAM)
     destination = releases(repo)
-    oldest_first = reversed(list(original.values()))
-    ordered = sorted(oldest_first, key=lambda release: release["tag_name"] not in SUPPORT_RELEASES)
+    newest_first = sorted(original.values(), key=lambda release: release["published_at"] or "", reverse=True)
+    latest_apk = next(
+        (release for release in newest_first if not release["draft"]
+         and any(asset["name"].lower().endswith(".apk") for asset in release["assets"])),
+        None,
+    )
+    ordered = sorted(
+        newest_first,
+        key=lambda release: 0 if release is latest_apk else 1 if release["tag_name"] in SUPPORT_RELEASES else 2,
+    )
     for release in ordered:
         tag = release["tag_name"]
         assets = [
