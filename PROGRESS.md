@@ -10,10 +10,12 @@ completed:
   - Verified the ARM64 rootfs SHA-256.
   - Added manually triggered workflows for archiving original releases and publishing signed Vibe updates.
   - Validated XML, shell syntax and version metadata ordering locally.
-  - Published all three upstream v2.0.9-beta.5 APKs and verified anonymous downloads from the owner repository.
+  - Published all 90 upstream APKs from 30 releases, alongside both rootfs ZIPs and the render bundle.
+  - Verified SHA-256 against the upstream release metadata for all 93 uploaded files.
+  - Verified anonymous downloads for the latest APKs, both rootfs ZIPs and the source ZIP.
+  - Archive workflow 49097842285 completed successfully.
 next:
-  - Verify the x86_64 rootfs and archive the published upstream APKs.
-  - Configure Vibe signing credentials and finish the release archive.
+  - Configure Vibe signing credentials.
   - Run the Android build and verify the in-app update flow.
 blocker: Vibe signing credentials are pending.
 ---
