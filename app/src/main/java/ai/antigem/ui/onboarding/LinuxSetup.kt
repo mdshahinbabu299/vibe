@@ -711,8 +711,7 @@ private fun SourcePicker(
 }
 
 /**
- * GitHub | Hugging Face: where the full rootfs is downloaded from (the same verified zip on both). The ↗ on each opens
- * that site's page, where the zip can be downloaded by hand and installed with "From a ZIP file".
+ * Vibe's GitHub release page also offers the ZIP for manual installation with "From a ZIP file".
  */
 @Composable
 private fun MirrorChooser(selected: RootfsMirror, onSelect: (RootfsMirror) -> Unit) {
@@ -738,7 +737,7 @@ private fun MirrorChooser(selected: RootfsMirror, onSelect: (RootfsMirror) -> Un
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f)
                     )
-                    IconButton(onClick = { runCatching { uriHandler.openUri(LocalEnvironmentManager.rootfsPage(m)) } }, modifier = Modifier.a11yMinTouchTarget(LocalTalkBackOn.current).size(36.dp)) {
+                    IconButton(onClick = { runCatching { uriHandler.openUri(LocalEnvironmentManager.ROOTFS_PAGE) } }, modifier = Modifier.a11yMinTouchTarget(LocalTalkBackOn.current).size(36.dp)) {
                         Icon(
                             Icons.Outlined.OpenInNew,
                             contentDescription = L.settings.fullScreenLocalToolsInstaller.openTheLabelDownloadPage(m.label),

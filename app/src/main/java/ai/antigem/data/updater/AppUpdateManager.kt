@@ -19,7 +19,7 @@ import java.util.concurrent.TimeUnit
 import ai.antigem.i18n.L
 
 private const val TAG = "AppUpdateManager"
-private const val DEFAULT_VERSION_URL = "https://raw.githubusercontent.com/antigem/antigem/standalone/version.json"
+private const val DEFAULT_VERSION_URL = VibeReleases.VERSION_URL
 // the updater's prefs (UpdateCheckWorker keeps its "last notified" version there too)
 private const val UPDATE_PREFS = "app_update_prefs"
 // the version_code beta updates were turned on at (on a beta build: the beta's own, kept up to date by offNoticeDue)
@@ -111,12 +111,12 @@ class AppUpdateManager(private val context: Context) {
         versionJsonUrl: String = DEFAULT_VERSION_URL,
         forceCheck: Boolean = false
     ): Result<AppUpdateInfo?> = withContext(Dispatchers.IO) {
-        // a debug build is its own app (ai.antidev, debug key): a release APK can't install over it, so it never checks
+        // a debug build is its own app (ai.vibedev, debug key): a release APK can't install over it, so it never checks
         if (BuildConfig.DEBUG) return@withContext Result.failure(Exception("Update checks are off in debug builds."))
         try {
             val request = Request.Builder()
                 .url(versionJsonUrl)
-                .header("User-Agent", "antiGem-Updater/${BuildConfig.VERSION_NAME}")
+                .header("User-Agent", "Vibe-Updater/${BuildConfig.VERSION_NAME}")
                 .header("Cache-Control", "no-cache")
                 .build()
 
@@ -141,8 +141,8 @@ class AppUpdateManager(private val context: Context) {
             val changelog = release.changelog
             val isCritical = json.optBoolean("is_critical", false) || (BuildConfig.VERSION_CODE < minSupportedCode)
 
-            // each release (tag v<version>) has the app as AntiGem-v<version>.apk, the chroot build as
-            // AntiGem-v<version>-chroot.apk and the x86_64 build as AntiGem-v<version>-x86_64.apk
+            // each release (tag vibe-v<version>) has the app as Vibe-v<version>.apk, the chroot build as
+            // Vibe-v<version>-chroot.apk and the x86_64 build as Vibe-v<version>-x86_64.apk
             // (scripts/build_all_apks.sh): an install keeps getting its own kind
             val downloadUrl = apkUrl(remoteVersionName, BuildConfig.APK_SUFFIX)
 
@@ -198,14 +198,14 @@ class AppUpdateManager(private val context: Context) {
     }
 
     private fun apkUrl(versionName: String, suffix: String) =
-        "https://github.com/antigem/antigem/releases/download/v$versionName/AntiGem-v$versionName$suffix.apk"
+        VibeReleases.appDownload(versionName, suffix)
 
     /** Whether the release file is on GitHub (a release is published before CI has uploaded its APKs). */
     private fun isPublished(url: String): Boolean = try {
         val probe = Request.Builder()
             .url(url)
             .head()
-            .header("User-Agent", "antiGem-Updater/${BuildConfig.VERSION_NAME}")
+            .header("User-Agent", "Vibe-Updater/${BuildConfig.VERSION_NAME}")
             .build()
         httpClient.newCall(probe).execute().use { it.isSuccessful || it.isRedirect }
     } catch (_: Exception) {
@@ -213,7 +213,7 @@ class AppUpdateManager(private val context: Context) {
     }
 
     /**
-     * The chroot build (AntiGem-v<version>-chroot.apk) for an install of the normal build, which has no Ubuntu chroot:
+     * The chroot build (Vibe-v<version>-chroot.apk) for an install of the normal build, which has no Ubuntu chroot:
      * of the newest release when it has one (with beta updates on: the newest beta, see [releaseFor]), else of this app's
      * version. Same app and signing key, so it installs over this one and keeps all data.
      */
@@ -222,7 +222,7 @@ class AppUpdateManager(private val context: Context) {
             val latest = runCatching {
                 val request = Request.Builder()
                     .url(versionJsonUrl)
-                    .header("User-Agent", "antiGem-Updater/${BuildConfig.VERSION_NAME}")
+                    .header("User-Agent", "Vibe-Updater/${BuildConfig.VERSION_NAME}")
                     .header("Cache-Control", "no-cache")
                     .build()
                 httpClient.newCall(request).execute().use { r ->
@@ -253,7 +253,7 @@ class AppUpdateManager(private val context: Context) {
         try {
             val request = Request.Builder()
                 .url(downloadUrl)
-                .header("User-Agent", "antiGem-Updater/${BuildConfig.VERSION_NAME}")
+                .header("User-Agent", "Vibe-Updater/${BuildConfig.VERSION_NAME}")
                 .build()
 
             val response = httpClient.newCall(request).execute()

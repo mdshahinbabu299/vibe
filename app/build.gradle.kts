@@ -113,7 +113,7 @@ require(targetAbi == "arm64" || targetAbi == "x86_64") { "-Pabi must be arm64 or
 val isX86 = targetAbi == "x86_64"
 
 // The rooted Ubuntu chroot runs a Linux build of the bridge (~4 MB), so the normal arm64 release leaves it out and the
-// chroot one carries it: `-Pchroot=true` (AntiGem-v<version>-chroot.apk). The x86_64 APK always has it (there is one
+// chroot one carries it: `-Pchroot=true` (Vibe-v<version>-chroot.apk). The x86_64 APK always has it (there is one
 // x86_64 APK). Without the flag debug builds have it and release builds don't; `-Pchroot=false` leaves it out of debug
 // builds too (to see the normal build's "Get the chroot build" page).
 val chrootProp = (findProperty("chroot") as String?)?.trim()?.lowercase()?.ifEmpty { null }
@@ -140,13 +140,18 @@ val netcapPin: Map<*, *> = rootProject.file("netcap/release.json").let { f ->
     if (!f.exists()) throw GradleException("netcap/release.json is missing (the engine's pinned version)")
     StrictJson.parse(f.readText()) as? Map<*, *> ?: throw GradleException("netcap/release.json must be one JSON object")
 }
+val releaseRepository = providers.gradleProperty("vibeReleaseRepository")
+    .orElse("mdshahinbabu299/vibe").get()
+require(Regex("[A-Za-z0-9-]+/[A-Za-z0-9_.-]+").matches(releaseRepository)) {
+    "vibeReleaseRepository must be a GitHub owner/repository"
+}
 val netcapVersion = netcapPin["version"] as? String ?: throw GradleException("netcap/release.json needs \"version\"")
 val netcapArch = if (isX86) "amd64" else "arm64"
 // the pinned file of this APK's CPU: only builds that download the engine need it (checkNetcapPin)
 val netcapAsset = (netcapPin["assets"] as? Map<*, *>)?.get(netcapArch) as? Map<*, *>
 val netcapSha256 = netcapAsset?.get("sha256") as? String
 val netcapSize = (netcapAsset?.get("size") as? Number)?.toLong() ?: 0L
-val netcapUrl = "https://github.com/antigem/antigem/releases/download/netcap-v$netcapVersion/netcap-$netcapVersion-android-$netcapArch.xz"
+val netcapUrl = "https://github.com/$releaseRepository/releases/download/netcap-v$netcapVersion/netcap-$netcapVersion-android-$netcapArch.xz"
 
 // the APK's name suffix in a release: the in-app updater downloads the file of its own kind
 val apkSuffix = when {
@@ -161,7 +166,10 @@ android {
     compileSdkMinor = 1
     ndkVersion = libs.versions.androidNdk.get()
     defaultConfig {
-        applicationId = "ai.antigem"
+        applicationId = "ai.vibeapp"
+        // Termux binary relocation requires the same byte length as com.termux.
+        check(applicationId?.length == "com.termux".length)
+        buildConfigField("String", "RELEASE_REPOSITORY", "\"$releaseRepository\"")
         minSdk = 24
         targetSdk = 28
         versionCode = appVersionCode
@@ -172,7 +180,7 @@ android {
         ndk { abiFilters += if (isX86) listOf("x86_64") else listOf("arm64-v8a", "armeabi-v7a") }
         // "arm64" or "x86_64": picks the glibc loader and the bundled glibc at run time
         buildConfigField("String", "TARGET_ABI", "\"$targetAbi\"")
-        // "", "-chroot" or "-x86_64": the release file the in-app updater downloads (AntiGem-v<version><suffix>.apk)
+        // "", "-chroot" or "-x86_64": the release file the in-app updater downloads (Vibe-v<version><suffix>.apk)
         buildConfigField("String", "APK_SUFFIX", "\"$apkSuffix\"")
         // the Network Interceptor engine this APK downloads (NetcapManager checks the SHA-256)
         buildConfigField("String", "NETCAP_VERSION", "\"$netcapVersion\"")
@@ -191,26 +199,25 @@ android {
     signingConfigs {
         create("release") {
             storeFile = file("release.jks")
-            storePassword = "123456"
-            keyAlias = "antigem"
-            keyPassword = "123456"
+            storePassword = providers.environmentVariable("VIBE_KEYSTORE_PASSWORD").orNull
+            keyAlias = providers.environmentVariable("VIBE_KEY_ALIAS").orNull
+            keyPassword = providers.environmentVariable("VIBE_KEY_PASSWORD").orNull
         }
     }
 
-    // Local ports differ per app so they can all run side by side: the old com.termux build uses 1234/1235/8765,
-    // release (ai.antigem) 1236/1237/8767, debug (ai.antidev, see androidComponents below) 1238/1239/8768
+    // The release and debug ports are separate from one another and from the upstream app.
     buildTypes {
         debug {
-            buildConfigField("int", "BRIDGE_PORT", "1238")
-            buildConfigField("int", "HUB_PORT", "1239")
-            buildConfigField("int", "BROWSER_MCP_PORT", "8768")
+            buildConfigField("int", "BRIDGE_PORT", "1248")
+            buildConfigField("int", "HUB_PORT", "1249")
+            buildConfigField("int", "BROWSER_MCP_PORT", "8778")
             // the Linux bridge for the Ubuntu chroot is packed (see hasChroot)
             buildConfigField("boolean", "HAS_CHROOT", "${hasChroot("debug")}")
         }
         release {
-            buildConfigField("int", "BRIDGE_PORT", "1236")
-            buildConfigField("int", "HUB_PORT", "1237")
-            buildConfigField("int", "BROWSER_MCP_PORT", "8767")
+            buildConfigField("int", "BRIDGE_PORT", "1246")
+            buildConfigField("int", "HUB_PORT", "1247")
+            buildConfigField("int", "BROWSER_MCP_PORT", "8777")
             buildConfigField("boolean", "HAS_CHROOT", "${hasChroot("release")}")
             isMinifyEnabled = true
             isShrinkResources = true
@@ -1124,7 +1131,7 @@ abstract class CheckVersionJsonTask : DefaultTask() {
             if (used == null && newest != null && code < newest) fail(
                 "$what has version_code $code, lower than $newest (${namesOfCode.getValue(newest).first()}). " +
                     "Every release takes a new, higher number: use $next.")
-            val tagged = git(null, "show", "refs/tags/v$name:version.json")?.toString(Charsets.UTF_8)?.let(::parse)
+            val tagged = git(null, "show", "refs/tags/vibe-v$name:version.json")?.toString(Charsets.UTF_8)?.let(::parse)
             val released = tagged?.let(::releasesOf)?.firstOrNull { it.second == name }?.first
             if (released != null && released != code) fail(
                 "$name was already released with version_code $released (tag v$name): this release would overwrite it. " +
@@ -1145,11 +1152,8 @@ androidComponents {
         variant.sources.kotlin?.addGeneratedSourceDirectory(generateStrings, GenerateStringsTask::outputDir)
         variant.sources.kotlin?.addGeneratedSourceDirectory(generateSettingsIndex, GenerateSettingsIndexTask::outputDir)
 
-        // Debug builds are their own app, ai.antidev ("AntiGem Dev"), so they install next to the release one. It must
-        // have the length of com.termux (10): the Termux packages are rewritten for it byte for byte.
-        // TEMPORARY: x86_64 debug builds stay ai.antigem while the x86_64 rootfs is made on the emulator (its backup
-        // must have ai.antigem paths). Remove `&& !isX86` once that rootfs is hosted.
-        if (variant.buildType == "debug" && !isX86) variant.applicationId.set("ai.antidev")
+        // Keep debug separate from release and keep the package ID length needed for Termux relocation.
+        if (variant.buildType == "debug") variant.applicationId.set("ai.vibedev")
 
         val amBuildType = if (variant.buildType == "release") "release" else "debug"
         val termuxAm = tasks.register<TermuxAmAssetTask>("termuxAm${variant.name.replaceFirstChar { it.uppercase() }}") {

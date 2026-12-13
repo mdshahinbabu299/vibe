@@ -3,7 +3,7 @@
 Mini apps exchange content the way Android apps do. An app declares in its manifest what it accepts ("share text and
 images"); another app calls `AntiGem.intent.send()`, the user picks the target in a native sheet, and the target opens
 and receives an `intent` event. Android's own share sheet has a "Mini app" entry that delivers the same way, and
-`antigem-miniapp://` links open an app at a path. This page also covers the events about the outside world: the
+`vibe-miniapp://` links open an app at a path. This page also covers the events about the outside world: the
 page's lifecycle (`resume`, `pause`) and the device's network and battery status.
 
 ## Declaring what the app accepts
@@ -117,20 +117,20 @@ When the user shares from any Android app and picks **Mini app**, AntiGem lists 
 - A shared `.agapp` package opens AntiGem's installer instead. See
   [signing and distribution](signing-and-distribution.md).
 
-## Links: antigem-miniapp://
+## Links: vibe-miniapp://
 
-`antigem-miniapp://app/<app id>/<path>?<query>` opens a mini app from a browser, a chat, a QR code or another Android
+`vibe-miniapp://app/<app id>/<path>?<query>` opens a mini app from a browser, a chat, a QR code or another Android
 app.
 
-- `antigem-miniapp://app/com.example.todo` just opens the app (as it was, if it was running).
+- `vibe-miniapp://app/com.example.todo` just opens the app (as it was, if it was running).
 - With a path, the app also receives an intent:
 
   ```js
-  // antigem-miniapp://app/com.example.todo/list/42?highlight=7
+  // vibe-miniapp://app/com.example.todo/list/42?highlight=7
   AntiGem.on('intent', (it) => {
     if (it.action !== 'view') return;
     // it = {action: 'view', path: 'list/42', params: {highlight: '7'},
-    //       url: 'antigem-miniapp://app/com.example.todo/list/42?highlight=7', from: {id: 'link', name: 'Link'}}
+    //       url: 'vibe-miniapp://app/com.example.todo/list/42?highlight=7', from: {id: 'link', name: 'Link'}}
     const [, listId] = it.path.split('/');
     AntiGem.nav.push('list.html', { id: listId, highlight: it.params.highlight });
   });

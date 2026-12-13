@@ -106,7 +106,7 @@ open class MiniAppActivity : SafeComponentActivity(), MiniAppHost {
 
         fun rootIntent(context: Context, appId: String): Intent = Intent(context, MiniAppActivity::class.java)
             .setAction(Intent.ACTION_VIEW)
-            .setData(Uri.parse("antigem-miniapp://app/" + Uri.encode(appId)))
+            .setData(Uri.parse("vibe-miniapp://app/" + Uri.encode(appId)))
 
         /**
          * Opens the app like a launcher icon should: an app already running comes forward exactly as it was (the page
@@ -114,7 +114,7 @@ open class MiniAppActivity : SafeComponentActivity(), MiniAppHost {
          * (Starting the root intent instead would clear the task: documentLaunchMode="intoExisting" restarts it.)
          */
         fun launch(context: Context, appId: String) {
-            val uri = Uri.parse("antigem-miniapp://app/" + Uri.encode(appId))
+            val uri = Uri.parse("vibe-miniapp://app/" + Uri.encode(appId))
             val task = runCatching {
                 context.getSystemService(ActivityManager::class.java).appTasks.firstOrNull { t ->
                     val base = t.taskInfo?.baseIntent ?: return@firstOrNull false

@@ -1,7 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- sharedUserId: AntiGem's own Termux:API and Termux:X11 apps (same signing key) share its files. Adding or removing it
-     later would force users to reinstall, so it stays. It is the app's package name: ai.antigem (release), ai.antidev
-     (debug), so the two never claim the same shared user with different signing keys. -->
+<!-- A release uses its own package as the shared UID for Vibe-signed companion apps. -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools"
     android:sharedUserId="${applicationId}">
@@ -681,12 +679,12 @@
             android:noHistory="true"
             android:taskAffinity=""
             android:theme="@android:style/Theme.Translucent.NoTitleBar">
-            <!-- links into mini apps: antigem-miniapp://app/<id>/<path>?… -->
+            <!-- links into mini apps: vibe-miniapp://app/<id>/<path>?… -->
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
-                <data android:scheme="antigem-miniapp" android:host="app" />
+                <data android:scheme="vibe-miniapp" android:host="app" />
             </intent-filter>
         </activity>
         <!-- "Mini app" in Android's share sheet: send text, links and files to a mini app that accepts them -->
@@ -733,7 +731,7 @@
         <activity
             android:name="ai.antigem.ui.settings.ManageSpaceActivity"
             android:exported="true"
-            android:label="AntiGem Space Manager"
+            android:label="@string/vibe_space_manager"
             android:theme="@style/Theme.Gemini">
             <intent-filter>
                 <action android:name="android.intent.action.MANAGE_SPACE" />

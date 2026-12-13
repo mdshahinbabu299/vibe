@@ -1,3 +1,28 @@
+# Vibe
+
+**Important — do not delete this repository.** It contains the Android source and the release channel used by installed copies of Vibe.
+
+Vibe is an independent distribution based on [AntiGem](https://github.com/antigem/antigem). Its Android package is `ai.vibeapp`. The original AntiGem documentation and attribution appear below.
+
+## Publish an update
+
+1. In **Actions → Vibe Release → Run workflow**, choose **build**, enter the new version and write one change per line. The workflow creates a signed draft in GitHub Releases.
+2. Review the draft. It contains the ARM64, ARM64 chroot and x86_64 APKs and the source for that build.
+3. Open the draft in GitHub Releases, mark it as the latest release and press **Publish release**. You can also run the workflow with **publish** and the same version. Vibe reads the latest release's version file. Keep the signing key backed up so existing Vibe installations can accept your next APK.
+
+The repository's Actions secrets hold `VIBE_KEYSTORE_BASE64`, `VIBE_KEYSTORE_PASSWORD`, `VIBE_KEY_ALIAS` and `VIBE_KEY_PASSWORD`. The default release repository is the source repository. For a separate public download repository, set the Actions variable `VIBE_RELEASE_REPOSITORY` to its `owner/repo` and use the `VIBE_RELEASE_TOKEN` secret for access to that repository.
+
+Run **Actions → Archive AntiGem Releases** to copy the original APKs and the Linux and render bundles. In a single-repository setup, push the upstream tags before running the archive so the original source is available for each tag. Vibe's newly built releases use the `vibe-v` tag prefix.
+
+## Check a release on a phone
+
+- Leave AntiGem installed, install Vibe next to it and open both apps.
+- Open a fresh Vibe chat and check the app context and private files location.
+- In Vibe, choose Full environment setup and verify it downloads from the owner repository, checks the SHA-256 and opens a working terminal.
+- On an older Vibe build, use Settings → Updates after publishing a newer Vibe release. Check the new version, changelog and APK download, then install the signed update over the older build.
+
+---
+
 <div align="center">
 
 <img src="docs/readme/icon.svg" alt="AntiGem app icon" width="112">

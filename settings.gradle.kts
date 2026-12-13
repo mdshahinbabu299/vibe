@@ -30,7 +30,7 @@ plugins {
     id("org.gradle.toolchains.foojay-resolver-convention") version "1.0.0"
 }
 
-rootProject.name = "Gemini"
+rootProject.name = "Vibe"
 include(":app")
 // Keep the upstream Termux source and AntiGem's Gradle/NDK configuration in separate directories.
 include(":termux-terminal-emulator")

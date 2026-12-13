@@ -1402,7 +1402,7 @@ class BrowserSessionManager private constructor() {
                         }
                         return false
                     }
-                    // another app (tel:, market:, antigem-miniapp:, …) only from the page itself, on the user's tap (or a
+                    // another app (tel:, market:, vibe-miniapp:, …) only from the page itself, on the user's tap (or a
                     // redirect right after one), and after the user agrees: a page or an iframe can't launch apps alone
                     if (!request.isForMainFrame || !(request.hasGesture() || request.isRedirect)) return true
                     confirmScope.launch {

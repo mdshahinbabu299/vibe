@@ -72,6 +72,11 @@ object LocalServerManager {
     /** Opens assets/bin/[assetName], decompressing it on the fly when it is an .xz file. */
     private fun openBinAsset(context: Context, assetName: String): java.io.InputStream {
         val raw = context.assets.open("bin/$assetName")
+        if (assetName in BUNDLED_SCRIPTS) {
+            val script = raw.bufferedReader().use { it.readText() }
+            return script.replace("/data/data/ai.antigem/files", "/data/data/${context.packageName}/files")
+                .byteInputStream()
+        }
         return if (assetName.endsWith(".xz")) org.tukaani.xz.XZInputStream(java.io.BufferedInputStream(raw, 64 * 1024)) else raw
     }
 

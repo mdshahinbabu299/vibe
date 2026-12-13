@@ -24,7 +24,7 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 ROOT="$(cd "$HERE/../.." && pwd)"
 PIN="$ROOT/netcap/release.json"
 OUT="$HERE/out"
-REPO="${NETCAP_REPO:-antigem/antigem}"
+REPO="${NETCAP_REPO:-mdshahinbabu299/vibe}"
 ARCHES=(arm64 amd64)
 
 VERSION="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["version"])' "$PIN")"
@@ -111,9 +111,11 @@ case "${1:-}" in
       echo "$TAG is not published yet: building and publishing it"
       build_all
       target=()
-      [[ -n "${GITHUB_SHA:-}" ]] && target=(--target "$GITHUB_SHA")
+      if [[ -n "${GITHUB_SHA:-}" && "$REPO" == "${GITHUB_REPOSITORY:-}" ]]; then
+        target=(--target "$GITHUB_SHA")
+      fi
       gh release create "$TAG" --repo "$REPO" "${target[@]}" --latest=false --title "Network Interceptor engine $VERSION" \
-        --notes "The AntiGem app downloads these files when the Network Interceptor is first used and checks their SHA-256. Not an app release." \
+        --notes "Vibe downloads these files when the Network Interceptor is first used and checks their SHA-256. Not an app release." \
         "$OUT/$(file_of arm64)" "$OUT/$(file_of amd64)"
     fi
     write_pin

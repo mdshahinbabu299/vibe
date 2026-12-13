@@ -1,5 +1,6 @@
 package ai.antigem.ui.settings.chroot
 
+import ai.antigem.data.updater.VibeReleases
 import ai.antigem.data.updater.AppUpdateManager
 import ai.antigem.theme.AppColors
 import ai.antigem.theme.ClaudeTerracotta
@@ -58,11 +59,11 @@ private sealed class ChrootBuildStep {
     data class Failed(val message: String) : ChrootBuildStep()
 }
 
-private const val RELEASES_PAGE = "https://github.com/antigem/antigem/releases/latest"
+private const val RELEASES_PAGE = VibeReleases.PAGE
 
 /**
  * The normal build has no Linux bridge, which the Ubuntu chroot runs: instead of the chroot setup, this page downloads
- * the chroot build (AntiGem-v<version>-chroot.apk) and opens Android's installer for it. Same app and signing key, so
+ * the chroot build (Vibe-v<version>-chroot.apk) and opens Android's installer for it. Same app and signing key, so
  * it installs over this one and keeps everything; its updates are chroot builds too.
  */
 @Composable

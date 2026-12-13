@@ -31,6 +31,7 @@ import java.io.*
 import java.text.DecimalFormat
 import java.util.concurrent.TimeUnit
 import java.util.zip.ZipInputStream
+import ai.antigem.data.updater.VibeReleases
 import ai.antigem.i18n.L
 
 data class LocalCommandResult(
@@ -46,10 +47,9 @@ data class DeviceHardwareInfo(
     val supportedAbis: List<String>
 )
 
-/** Where the full rootfs zip is downloaded from (the same file on both). */
+/** Where the full rootfs ZIP is hosted. */
 enum class RootfsMirror(val label: String) {
-    GITHUB("GitHub"),
-    HUGGING_FACE("Hugging Face")
+    GITHUB("Vibe GitHub")
 }
 
 sealed class BootstrapSource {
@@ -72,34 +72,22 @@ object LocalEnvironmentManager {
     private const val UNPACK_RATIO = 3.2
     private val ENV_LABEL get() = L.local.environmentManager.theLinuxEnvironment
 
-    /** The full rootfs is per CPU: arm64 (GitHub + Hugging Face) and x86_64 (GitHub only for now), both in rootfs-v2. */
+    /** The matching ZIP for each architecture is in Vibe's rootfs release. */
     private val IS_X86_64: Boolean = ai.antigem.BuildConfig.TARGET_ABI == "x86_64"
     const val HARDCODED_ROOTFS_TAG = "rootfs-v2"
     val HARDCODED_ROOTFS_ASSET: String = if (IS_X86_64) "bootrapz_x86_64_2026-11-20.zip" else "bootrapz_2026-11-19.zip"
-    val HARDCODED_ROOTFS_URL: String = "https://github.com/antigem/antigem/releases/download/$HARDCODED_ROOTFS_TAG/$HARDCODED_ROOTFS_ASSET"
+    val HARDCODED_ROOTFS_URL: String = VibeReleases.download(HARDCODED_ROOTFS_TAG, HARDCODED_ROOTFS_ASSET)
     val HARDCODED_ROOTFS_SIZE_BYTES: Long = if (IS_X86_64) 419_473_812L else 400_054_861L
     /**
-     * sha256 of [HARDCODED_ROOTFS_ASSET] (GitHub's digest of the release asset; the Hugging Face copy is the same file).
-     * A download that differs is refused: TLS alone would trust whoever controls either account.
+     * SHA-256 of the upstream release asset. The Vibe copy must match before it can be installed.
      */
     val HARDCODED_ROOTFS_SHA256: String =
         if (IS_X86_64) "efa5a6a098548444e7bc33e5e78bafa4389c27e923a4b9546c7ed5f119890e3b"
         else "1fbf9c908375184a8c33c1ea6defbe9f74291488efee74f2760a08604a6f354b"
     /** The download size the installers show for "Full environment". */
     val ROOTFS_SIZE_LABEL: String = if (IS_X86_64) "~400 MB" else "~350 MB"
-    /** The mirrors that host this CPU's rootfs: the x86_64 one is only on GitHub. */
-    val ROOTFS_MIRRORS: List<RootfsMirror> = if (IS_X86_64) listOf(RootfsMirror.GITHUB) else RootfsMirror.values().toList()
-    const val HUGGINGFACE_ROOTFS_URL = "https://huggingface.co/datasets/santoshkurmi/rootfs-v2/resolve/main/bootrapz_2026-11-19.zip"
-    // pages where the user can download the same zip by hand (then install it with "From a ZIP file")
-    const val GITHUB_ROOTFS_PAGE = "https://github.com/antigem/antigem/releases/tag/rootfs-v2"
-    const val HUGGINGFACE_ROOTFS_PAGE = "https://huggingface.co/datasets/santoshkurmi/rootfs-v2/tree/main"
-
-    // a mirror without this CPU's rootfs (Hugging Face on x86_64) falls back to GitHub
-    private fun useHuggingFace(mirror: RootfsMirror) = mirror == RootfsMirror.HUGGING_FACE && mirror in ROOTFS_MIRRORS
-
-    fun rootfsUrl(mirror: RootfsMirror): String = if (useHuggingFace(mirror)) HUGGINGFACE_ROOTFS_URL else HARDCODED_ROOTFS_URL
-
-    fun rootfsPage(mirror: RootfsMirror): String = if (useHuggingFace(mirror)) HUGGINGFACE_ROOTFS_PAGE else GITHUB_ROOTFS_PAGE
+    val ROOTFS_MIRRORS = listOf(RootfsMirror.GITHUB)
+    const val ROOTFS_PAGE = "${VibeReleases.PAGE}/tag/$HARDCODED_ROOTFS_TAG"
 
     private const val NOTIFICATION_CHANNEL_ID = "antigem_bootstrap_install"
     private const val NOTIFICATION_ID = 4096
@@ -923,10 +911,10 @@ object LocalEnvironmentManager {
 
             when (source) {
                 is BootstrapSource.Auto -> {
-                    val targetUrl = rootfsUrl(source.mirror)
+                    val targetUrl = HARDCODED_ROOTFS_URL
                     val targetAsset = "$HARDCODED_ROOTFS_ASSET · ${source.mirror.label}"
                     val targetSizeBytes = HARDCODED_ROOTFS_SIZE_BYTES
-                    val titlePrefix = "AntiGem Rootfs (${source.mirror.label})"
+                    val titlePrefix = "Vibe Rootfs (${source.mirror.label})"
 
                     _installerState.value = LocalInstallerState.Downloading(
                         bytesDownloaded = 0L,
@@ -1209,7 +1197,7 @@ object LocalEnvironmentManager {
                             }
                             finalDownloadedSize = tempZipFile.length()
                             // AntiGem's own rootfs through this path gets the same pinned check as Auto
-                            if (customUrl == HARDCODED_ROOTFS_URL || customUrl == HUGGINGFACE_ROOTFS_URL) {
+                            if (customUrl == HARDCODED_ROOTFS_URL) {
                                 val gotSha = sha256.digest().joinToString("") { "%02x".format(it) }
                                 if (!gotSha.equals(HARDCODED_ROOTFS_SHA256, ignoreCase = true)) {
                                     Log.w(TAG, "Rootfs sha256 mismatch from $customUrl: $gotSha")

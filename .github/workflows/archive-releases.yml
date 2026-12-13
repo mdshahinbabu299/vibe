@@ -1,0 +1,26 @@
+name: Archive AntiGem Releases
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: vibe-release
+  cancel-in-progress: false
+
+jobs:
+  archive:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Copy original APKs and Vibe setup files
+        env:
+          GH_TOKEN: ${{ secrets.VIBE_RELEASE_TOKEN || github.token }}
+          VIBE_RELEASE_REPO: ${{ vars.VIBE_RELEASE_REPOSITORY || github.repository }}
+        run: python3 scripts/archive_antigem_releases.py

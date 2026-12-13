@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="vibe_launcher_background">#050630</color>
+    <item name="ic_launcher" type="mipmap">@drawable/vibe_launcher_art</item>
+    <item name="ic_launcher_round" type="mipmap">@drawable/vibe_launcher_art</item>
+</resources>

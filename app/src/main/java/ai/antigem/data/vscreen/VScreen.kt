@@ -21,6 +21,7 @@ import android.os.Process
 import android.util.DisplayMetrics
 import android.util.Log
 import androidx.annotation.RequiresApi
+import ai.antigem.BuildConfig
 import ai.antigem.data.adb.DeviceAccess
 import ai.antigem.data.adb.ShizukuShell
 import kotlinx.coroutines.CompletableDeferred
@@ -517,7 +518,7 @@ object VScreen {
         return moveTask(task.taskId, id)
     }
 
-    /** Apps of AntiGem itself never go onto the virtual screen. */
-    fun isOwnPackage(pkg: String?): Boolean = pkg != null && (pkg.startsWith("ai.antigem") || pkg.startsWith("ai.antidev") ||
-        (::appContext.isInitialized && pkg.startsWith(appContext.packageName)))
+    /** Keep this install and its companions off its virtual screen. */
+    fun isOwnPackage(pkg: String?): Boolean =
+        pkg == BuildConfig.APPLICATION_ID || pkg?.startsWith("${BuildConfig.APPLICATION_ID}.") == true
 }
