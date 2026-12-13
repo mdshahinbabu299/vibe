@@ -8,6 +8,7 @@ from pathlib import Path
 import re
 import subprocess
 from tempfile import TemporaryDirectory
+from time import sleep
 
 
 UPSTREAM = "antigem/antigem"
@@ -22,6 +23,27 @@ def run(*command):
 def releases(repo):
     pages = json.loads(run("gh", "api", "--paginate", "--slurp", f"repos/{repo}/releases?per_page=100"))
     return {entry["tag_name"]: entry for page in pages for entry in page}
+
+
+def wait_for_release(repo, tag):
+    for delay in (0, 1, 2, 3, 5, 8):
+        sleep(delay)
+        release = releases(repo).get(tag)
+        if release:
+            return release
+    raise RuntimeError(f"GitHub did not list the new {tag} draft.")
+
+
+def wait_for_asset(repo, release_id, name, size, digest):
+    for delay in (0, 1, 2, 3, 5, 8):
+        sleep(delay)
+        assets = json.loads(run("gh", "api", f"repos/{repo}/releases/{release_id}/assets"))
+        uploaded = next((asset for asset in assets if asset["name"] == name), None)
+        if uploaded and uploaded["state"] == "uploaded" and uploaded["size"] == size:
+            if uploaded.get("digest") and uploaded["digest"] != digest:
+                raise RuntimeError(f"Uploaded SHA-256 did not match: {name}")
+            return
+    raise RuntimeError(f"GitHub did not confirm the uploaded asset: {name}.")
 
 
 def check_asset(asset, path):
@@ -66,7 +88,7 @@ def copy_release(repo, source, destination, assets, include_source):
         if not include_source:
             command += ["--verify-tag"]
         run(*command)
-        destination = releases(repo)[tag]
+        destination = wait_for_release(repo, tag)
 
     existing = {asset["name"]: asset for asset in destination["assets"]}
     with TemporaryDirectory() as temp:
@@ -85,9 +107,7 @@ def copy_release(repo, source, destination, assets, include_source):
                 raise RuntimeError(f"Published archive {tag} needs review: {asset['name']}")
             path, digest = download(asset, directory)
             run("gh", "release", "upload", tag, str(path), "--repo", repo, "--clobber")
-            uploaded = {item["name"]: item for item in releases(repo)[tag]["assets"]}[asset["name"]]
-            if uploaded["size"] != asset["size"] or (uploaded.get("digest") and uploaded["digest"] != digest):
-                raise RuntimeError(f"Uploaded payload did not match: {tag}/{asset['name']}")
+            wait_for_asset(repo, destination["id"], asset["name"], asset["size"], digest)
             path.unlink()
         if include_source and tag not in SUPPORT_RELEASES and "AntiGem-source.tar.gz" not in existing:
             if not destination["draft"]:
