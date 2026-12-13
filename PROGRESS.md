@@ -1,7 +1,7 @@
 ---
 branch: vibe
 milestone: M3
-ci_run_id: 49108692463
+ci_run_id: 49111385034
 retry: 0/5
 status: green
 completed:
@@ -21,6 +21,8 @@ completed:
   - Switched the GitHub default branch to vibe. The contributor endpoint lists only the repository owner's account for this branch.
   - Built and published the three Vibe 1.0.1 APKs and verified the signing certificate matches Vibe 1.0.0.
   - Verified the public update feed reports version 1.0.1 and version code 1001.
+  - Published Vibe 1.0.2 with the branded runtime status and first-message context.
+  - Verified the package ID and the signing certificate against the previous Vibe release in build 49109600556.
 next:
   - Test first-run Linux setup and a future in-app update on a physical phone.
 blocker: none
