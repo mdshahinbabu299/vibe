@@ -1,5 +1,7 @@
 package ai.antigem.ui.settings
 
+import androidx.compose.ui.res.stringResource
+import ai.antigem.data.updater.VibeReleases
 import ai.antigem.theme.pageWallpaper
 import ai.antigem.theme.chatPartBackground
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -10307,7 +10309,7 @@ private fun AboutSubScreen(
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 ai.antigem.ui.components.AppIconImage(
-                    contentDescription = "AntiGem",
+                    contentDescription = stringResource(ai.antigem.R.string.app_name),
                     modifier = Modifier
                         .size(64.dp)
                         .graphicsLayer { rotationZ = iconSpin.value }
@@ -10332,7 +10334,7 @@ private fun AboutSubScreen(
                 )
                 Spacer(modifier = Modifier.height(12.dp))
                 Text(
-                    text = "AntiGem",
+                    text = stringResource(ai.antigem.R.string.app_name),
                     fontSize = 20.sp,
                     fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.onSurface
@@ -10848,7 +10850,7 @@ private fun AboutSubScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clickable {
-                            val intent = Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/antigem/antigem"))
+                            val intent = Intent(Intent.ACTION_VIEW, Uri.parse(VibeReleases.REPOSITORY_URL))
                             context.startActivity(intent)
                         }
                 ) {
@@ -10875,7 +10877,7 @@ private fun AboutSubScreen(
                                     color = MaterialTheme.colorScheme.onSurface
                                 )
                                 Text(
-                                    text = "github.com/antigem/antigem",
+                                    text = VibeReleases.REPOSITORY_URL.removePrefix("https://"),
                                     fontSize = 11.sp,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -10896,7 +10898,7 @@ private fun AboutSubScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clickable {
-                            val intent = Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/antigem/antigem/releases"))
+                            val intent = Intent(Intent.ACTION_VIEW, Uri.parse(VibeReleases.PAGE))
                             context.startActivity(intent)
                         }
                 ) {

@@ -4,7 +4,8 @@ import ai.antigem.BuildConfig
 
 /** Public downloads for this copy of the app. */
 object VibeReleases {
-    const val PAGE = "https://github.com/${BuildConfig.RELEASE_REPOSITORY}/releases"
+    const val REPOSITORY_URL = "https://github.com/${BuildConfig.RELEASE_REPOSITORY}"
+    const val PAGE = "$REPOSITORY_URL/releases"
     private const val DOWNLOADS = "$PAGE/download"
     const val VERSION_URL = "$PAGE/latest/download/version.json"
 
