@@ -1,6 +1,9 @@
 name: Vibe Release
 
 on:
+  push:
+    branches: ['feat/vibe']
+    paths: ['.github/workflows/release.yml']
   workflow_dispatch:
     inputs:
       operation:
@@ -33,6 +36,7 @@ env:
 
 jobs:
   release:
+    if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
