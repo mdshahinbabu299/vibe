@@ -1,9 +1,9 @@
 ---
 branch: feat/vibe
-milestone: M1
-ci_run_id: none
+milestone: M3
+ci_run_id: 49103462168
 retry: 0/5
-status: pending
+status: green
 completed:
   - Preserved upstream Git history in a separate local mirror.
   - Changed the Android identity, launcher logo, Chat context, and release endpoints in the working copy.
@@ -14,8 +14,10 @@ completed:
   - Verified SHA-256 against the upstream release metadata for all 93 uploaded files.
   - Verified anonymous downloads for the latest APKs, both rootfs ZIPs and the source ZIP.
   - Archive workflow 49097842285 completed successfully.
+  - Built and signed the ARM64, chroot and x86_64 Vibe 1.0.0 APKs in workflow 49102712675.
+  - Verified the Vibe label, ai.vibeapp application ID and common signing certificate in workflow 49103397433.
+  - Published Vibe 1.0.0 as the latest release and verified its APK download and public updater metadata.
 next:
-  - Configure Vibe signing credentials.
-  - Run the Android build and verify the in-app update flow.
-blocker: Vibe signing credentials are pending.
+  - Test first-run Linux setup and a future in-app update on a physical phone.
+blocker: none
 ---
