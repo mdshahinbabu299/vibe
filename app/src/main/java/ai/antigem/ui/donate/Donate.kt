@@ -1,5 +1,6 @@
 package ai.antigem.ui.donate
 
+import ai.antigem.data.updater.VibeReleases
 import ai.antigem.i18n.L
 import android.content.Context
 import android.content.Intent
@@ -21,12 +22,10 @@ object Donate {
     class Link(val emoji: String, val name: () -> String, val note: String, val url: String)
 
     /** Every way to donate, in the order the Donate page shows them; the first is also the ask's button. */
-    val links: List<Link> = listOf(
-        Link("🥟", { L.donate.page.buyMeAMomo }, "buymemomo.com/antigem", "https://buymemomo.com/antigem"),
-    )
+    val links: List<Link> = emptyList()
 
-    const val CONTRIBUTORS_URL = "https://github.com/antigem/antigem/graphs/contributors"
-    const val ISSUES_URL = "https://github.com/antigem/antigem/issues/new"
+    const val CONTRIBUTORS_URL = "${VibeReleases.REPOSITORY_URL}/graphs/contributors"
+    const val ISSUES_URL = "${VibeReleases.REPOSITORY_URL}/issues/new"
 
     private const val FILE = "donate_ask"
     private const val K_START = "start"

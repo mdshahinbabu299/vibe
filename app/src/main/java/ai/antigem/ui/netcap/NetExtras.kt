@@ -52,7 +52,7 @@ import java.io.File
 
 /** Files saved from the Network page go to Download/AntiGem/Network (MediaStore on Android 10+, no permission). */
 internal object NetDownloads {
-    private const val SUB = "AntiGem/Network"
+    private const val SUB = "Vibe/Network"
 
     /** Where a saved file is, as a path other apps and terminals can open. */
     fun absolutePath(name: String): String =

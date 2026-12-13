@@ -20,7 +20,7 @@ Vibe is distributed under the GNU General Public License v3.0 or later. See the 
 
 The repository's Actions secrets hold `VIBE_KEYSTORE_BASE64`, `VIBE_KEYSTORE_PASSWORD`, `VIBE_KEY_ALIAS` and `VIBE_KEY_PASSWORD`. The default release repository is the source repository. For a separate public download repository, set the Actions variable `VIBE_RELEASE_REPOSITORY` to its `owner/repo` and use the `VIBE_RELEASE_TOKEN` secret for access to that repository.
 
-Run **Actions → Archive historical releases** to refresh the historical APKs and the Linux and render bundles. The existing upstream tags provide the original source for each archived release. Vibe's newly built releases use the `vibe-v` tag prefix.
+The [previous releases](https://github.com/mdshahinbabu299/vibe/releases) are stored in this repository. New Vibe builds use the `vibe-v` tag prefix.
 
 ## Check a release on a phone
 

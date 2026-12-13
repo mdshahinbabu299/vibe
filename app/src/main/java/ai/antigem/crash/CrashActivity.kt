@@ -1,5 +1,6 @@
 package ai.antigem.crash
 
+import ai.antigem.data.updater.VibeReleases
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
@@ -153,7 +154,7 @@ class CrashActivity : SafeComponentActivity() {
     private fun toast(msg: String) = Toast.makeText(this, msg, Toast.LENGTH_LONG).show()
 
     private companion object {
-        const val ISSUES_URL = "https://github.com/antigem/antigem/issues/new"
+        const val ISSUES_URL = "${VibeReleases.REPOSITORY_URL}/issues/new"
         const val MAX_URL_CHARS = 7500
     }
 }

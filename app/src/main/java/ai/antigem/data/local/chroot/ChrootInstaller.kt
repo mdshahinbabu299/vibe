@@ -1,5 +1,6 @@
 package ai.antigem.data.local.chroot
 
+import ai.antigem.data.updater.VibeReleases
 import android.content.Context
 import android.net.Uri
 import android.os.StatFs
@@ -93,9 +94,8 @@ data class ChrootInstallState(
 /** Installs an Ubuntu chroot (the full-page setup in Settings and at first launch). */
 object ChrootInstaller {
     private const val TAG = "ChrootInstaller"
-    const val PREBUILT_REPO = "antigem/antigem"
     const val PREBUILT_TAG = "chroot-ubuntu-v1"
-    const val PREBUILT_PAGE = "https://github.com/$PREBUILT_REPO/releases/tag/$PREBUILT_TAG"
+    const val PREBUILT_PAGE = "${VibeReleases.PAGE}/tag/$PREBUILT_TAG"
     private const val MIN_FREE_BYTES = 1L shl 30
 
     private val http = OkHttpClient.Builder()
@@ -142,9 +142,9 @@ object ChrootInstaller {
      * Add the line when the image is published (GitHub shows the digest on the release page).
      */
     private val PREBUILT_SHA256: Map<String, String> = mapOf()
-    fun prebuiltUrl(): String = "https://github.com/$PREBUILT_REPO/releases/download/$PREBUILT_TAG/${prebuiltAsset()}"
+    fun prebuiltUrl(): String = VibeReleases.download(PREBUILT_TAG, prebuiltAsset())
 
-    /** Whether AntiGem's prebuilt image is published for this CPU (null: no answer). */
+    /** Whether Vibe's prebuilt image is published for this CPU (null: no answer). */
     suspend fun prebuiltAvailable(): Boolean? = withContext(Dispatchers.IO) {
         if (PREBUILT_SHA256[prebuiltAsset()] == null) return@withContext false
         try {
@@ -528,7 +528,7 @@ object ChrootInstaller {
 
     fun sourceLabel(source: ChrootSource): String = when (source) {
         is ChrootSource.Official -> "official ${source.release.label}"
-        is ChrootSource.Prebuilt -> "AntiGem prebuilt ($PREBUILT_TAG)"
+        is ChrootSource.Prebuilt -> "Vibe prebuilt ($PREBUILT_TAG)"
         is ChrootSource.Url -> "url ${source.url.take(200)}"
         is ChrootSource.LocalFile -> "file ${source.displayName.take(120)}"
     }

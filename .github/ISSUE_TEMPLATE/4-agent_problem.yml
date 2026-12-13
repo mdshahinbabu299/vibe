@@ -6,17 +6,17 @@ body:
   - type: markdown
     attributes:
       value: |
-        Many agent problems come from the provider, not from AntiGem (an expired key, no quota, a model the provider removed, a region block).
-        Please check that your account / key works **outside AntiGem** first, and tell us below.
+        Many agent problems come from the provider, not from Vibe (an expired key, no quota, a model the provider removed, a region block).
+        Please check that your account / key works **outside Vibe** first, and tell us below.
 
   - type: checkboxes
     id: checks
     attributes:
       label: Before you start
       options:
-        - label: I read the [issue guide](https://github.com/antigem/antigem/blob/standalone/ISSUE_GUIDE.md). I understand that an issue without the details it asks for, or with no reply to a question for 7 days, is closed.
+        - label: I read the [issue guide](https://github.com/mdshahinbabu299/vibe/blob/vibe/ISSUE_GUIDE.md). I understand that an issue without the details it asks for, or with no reply to a question for 7 days, is closed.
           required: true
-        - label: I searched the [existing issues](https://github.com/antigem/antigem/issues?q=is%3Aissue) and this is not a duplicate.
+        - label: I searched the [existing issues](https://github.com/mdshahinbabu299/vibe/issues?q=is%3Aissue) and this is not a duplicate.
           required: true
         - label: I removed every API key, token and password from what I paste here.
           required: true
@@ -84,19 +84,19 @@ body:
       options:
         - On this phone (default)
         - Server mode (SSH tunnel or domain)
-        - Connected to a PC (AntiGem for VS Code)
+        - Connected to a PC (Vibe for VS Code)
     validations:
       required: true
 
   - type: dropdown
     id: works_elsewhere
     attributes:
-      label: Does the same account / key / model work outside AntiGem?
+      label: Does the same account / key / model work outside Vibe?
       description: For example the same CLI on a PC, the provider's website, or a curl request.
       options:
-        - Yes, it works on PC / elsewhere, only AntiGem fails
+        - Yes, it works on PC / elsewhere, only Vibe fails
         - No, it fails there too
-        - I haven't tested it outside AntiGem
+        - I haven't tested it outside Vibe
     validations:
       required: true
 

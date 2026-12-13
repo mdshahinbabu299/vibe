@@ -1,20 +1,20 @@
 # Before you open an issue
 
-Issues are how we find and fix real problems in AntiGem. A small team reads every one, so we can only work on issues that give us what we need. **Please read this page before you open an issue.** Every issue form asks you to confirm that you did.
+Use Vibe's issue tracker to report a problem. A small team reads every one, so we can only work on issues that give us what we need. **Please read this page before you open an issue.** Every issue form asks you to confirm that you did.
 
 **Issues that don't follow this guide are closed without an answer.** That includes "it doesn't work" with no details, forms filled in with placeholder or copied text, and issues where we asked a question and got no reply.
 
 ## 1. Is it really an issue?
 
-- **A question** ("How do I…?", "Why does…?") is not an issue. Ask on [Discord](https://discord.gg/pJvvTDTc6G) or in the [WhatsApp community](https://chat.whatsapp.com/IGQX8q9zSVV0RarG70sclV): you get an answer faster there.
-- **Read the docs first.** The [guides on the website](https://antigem.github.io/docs/) explain every screen and setting, and [Troubleshooting](https://antigem.github.io/docs/help/troubleshooting/) and the [FAQ](https://antigem.github.io/docs/help/faq/) answer the common problems.
-- **A security problem** must not go in a public issue: report it privately (see [CONTRIBUTING.md](CONTRIBUTING.md#security-problems)).
-- **A translation** goes to [AntiGem Languages](https://github.com/antigem/antigem_languages). A **plugin, mini app or pet** goes to its own repository.
+- **Setup questions:** start with the [Vibe README](README.md).
+- **Read the docs first.** See the [server setup guide](docs/remote-server.md) and [safety guide](docs/safety.md).
+- **A security problem** must not go in a public issue: report it privately (see [the repository security page](https://github.com/mdshahinbabu299/vibe/security)).
+- **Translations and extensions:** use the relevant language or extension repository for issues specific to those packages.
 
 ## 2. Check before you write
 
-- **Update first.** Install the [latest release](https://github.com/antigem/antigem/releases/latest) and try again. Many problems are already fixed.
-- **Search the [existing issues](https://github.com/antigem/antigem/issues?q=is%3Aissue)**, open and closed. If yours is there, add a 👍 to it, or a comment with **new** details (your phone, your version, what you found). Don't open a second issue, and don't comment only "same here".
+- **Update first.** Install the [latest release](https://github.com/mdshahinbabu299/vibe/releases/latest) and try again. Many problems are already fixed.
+- **Search the [existing issues](https://github.com/mdshahinbabu299/vibe/issues?q=is%3Aissue)**, open and closed. If yours is there, add a 👍 to it, or a comment with **new** details (your phone, your version, what you found). Don't open a second issue, and don't comment only "same here".
 - **One problem per issue.** Two problems are two issues.
 
 ## 3. Give us what we need
@@ -41,7 +41,7 @@ Pick the form that fits and fill in **every field with real information**. Our m
 
 ## 5. Feature requests
 
-- Read [what we focus on](CONTRIBUTING.md#what-we-focus-on): performance, security and usability come first. Visual restyles and features far from AntiGem's purpose are usually declined.
+- Read [what we focus on](CONTRIBUTING.md#what-we-focus-on): performance, security and usability come first. Visual restyles and features far from Vibe's purpose are usually declined.
 - Explain the **problem** you want solved and how you would use it, not only the solution.
 - Ask only for things you have **used yourself**. "Add X" with no reason is closed.
 

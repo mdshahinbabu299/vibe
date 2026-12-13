@@ -221,7 +221,7 @@ private fun DonateAskSheet(prefs: AuthPreferences, onClosed: () -> Unit) {
                                     onMeh = { answered(); step = Step.MEH },
                                     onDonate = {
                                         answered()
-                                        Donate.open(context, Donate.links.first().url)
+                                        Donate.links.firstOrNull()?.let { Donate.open(context, it.url) }
                                         step = Step.THANKS
                                     },
                                     onLater = { pet.wave(); step = Step.LATER },

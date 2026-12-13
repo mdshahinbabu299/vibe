@@ -76,14 +76,13 @@ def main(argv):
     entries.sort(key=lambda e: e[0], reverse=True)
 
     lines = [
-        "# AntiGem changelog",
+        "# Vibe changelog",
         "",
-        "Every change in every AntiGem release, newest first: the stable releases and the betas before them (marked *beta*).",
+        "Every change in every Vibe release, newest first: the stable releases and the betas before them (marked *beta*).",
         "This file is made from the history of `version.json` by `scripts/changelog_history.py` after each release: don't",
         "edit it by hand.",
         "",
-        "For what the app can do today, see the [README](README.md) and the [docs](https://antigem.github.io/docs/). The whole",
-        "documentation as one text file, for AI tools: [llms-full.txt](https://antigem.github.io/llms-full.txt).",
+        "See the [Vibe README](README.md) for downloads and how to publish an update.",
         "",
     ]
     for code, name, date, changes, is_beta in entries:

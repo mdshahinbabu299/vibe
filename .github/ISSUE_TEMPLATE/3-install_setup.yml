@@ -7,7 +7,7 @@ body:
     attributes:
       value: |
         Please read these first, they solve most install problems:
-        - AntiGem's package name is **`ai.antigem`**: it installs next to Termux and next to the old `com.termux` build of AntiGem. To move your files from the old build, back up there (Settings → Backups & Restore → Back up environment) and pick that zip in the new app's setup (From a ZIP file).
+        - Vibe's package name is **`ai.antigem`**: it installs next to Termux and next to the old `com.termux` build of Vibe. To move your files from the old build, back up there (Settings → Backups & Restore → Back up environment) and pick that zip in the new app's setup (From a ZIP file).
         - Builds are for **arm64** phones.
 
         "Not installing" with no details will be **closed**. Write the **exact** error message.
@@ -17,9 +17,9 @@ body:
     attributes:
       label: Before you start
       options:
-        - label: I read the [issue guide](https://github.com/antigem/antigem/blob/standalone/ISSUE_GUIDE.md). I understand that an issue without the details it asks for, or with no reply to a question for 7 days, is closed.
+        - label: I read the [issue guide](https://github.com/mdshahinbabu299/vibe/blob/vibe/ISSUE_GUIDE.md). I understand that an issue without the details it asks for, or with no reply to a question for 7 days, is closed.
           required: true
-        - label: I searched the [existing issues](https://github.com/antigem/antigem/issues?q=is%3Aissue) for this error.
+        - label: I searched the [existing issues](https://github.com/mdshahinbabu299/vibe/issues?q=is%3Aissue) for this error.
           required: true
         - label: I read the notes above (official Termux not installed, correct build, arm64 phone).
           required: true
@@ -47,7 +47,7 @@ body:
     attributes:
       label: Which APK file did you install?
       description: The exact file name from the releases page.
-      placeholder: "AntiGem-v1.2.0.apk"
+      placeholder: "Vibe-v1.2.0.apk"
     validations:
       required: true
 
@@ -96,7 +96,7 @@ body:
       label: What did you do, step by step?
       placeholder: |
         1. Uninstalled the old version
-        2. Installed AntiGem-v1.2.0.apk
+        2. Installed Vibe-v1.2.0.apk
         3. Opened the app, chose Claude Code + OpenCode
         4. Setup stopped at "Verifying shell" with an error
     validations:

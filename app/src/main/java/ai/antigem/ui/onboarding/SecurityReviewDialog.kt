@@ -1,5 +1,6 @@
 package ai.antigem.ui.onboarding
 
+import ai.antigem.data.updater.VibeReleases
 import ai.antigem.i18n.L
 import ai.antigem.theme.ClaudeTerracotta
 import ai.antigem.theme.QuotaGreen
@@ -86,7 +87,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 
-private const val SAFETY_GUIDE_URL = "https://github.com/antigem/antigem/blob/standalone/docs/safety.md"
+private const val SAFETY_GUIDE_URL = "${VibeReleases.REPOSITORY_URL}/blob/HEAD/docs/safety.md"
 
 private data class SecurityOption(
     val text: String,
