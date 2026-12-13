@@ -4,7 +4,9 @@
 
 Vibe is an independent distribution based on [AntiGem](https://github.com/antigem/antigem). Its Android package is `ai.vibeapp`. The original AntiGem documentation and attribution appear below.
 
-[Download APKs and Linux packages](https://github.com/mdshahinbabu299/vibe/releases) · [Download the source ZIP](https://github.com/mdshahinbabu299/vibe/archive/refs/heads/feat/vibe.zip)
+[Install Vibe (latest release)](https://github.com/mdshahinbabu299/vibe/releases/latest) · [AntiGem archive and Linux packages](https://github.com/mdshahinbabu299/vibe/releases) · [Download the source ZIP](https://github.com/mdshahinbabu299/vibe/archive/refs/heads/feat/vibe.zip)
+
+The archived AntiGem APKs keep their original package ID and branding. Use the Vibe release for installation alongside AntiGem.
 
 ## Publish an update
 

@@ -3,7 +3,7 @@
   "version_name": "1.0.0",
   "min_supported_version_code": 1000,
   "changelog": [
-    "First Vibe release based on AntiGem 2.0.9 beta 4.",
+    "First Vibe release based on AntiGem 2.0.9 beta 5.",
     "Vibe installs alongside AntiGem and uses its own GitHub Releases for app updates and the full Linux environment."
   ],
   "is_critical": false
