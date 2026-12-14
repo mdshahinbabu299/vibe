@@ -39,6 +39,22 @@ data class OpenTab(
     val isExternal: Boolean = false
 )
 
+internal fun OpenTab.afterSave(submittedContent: String, newHash: String): OpenTab =
+    copy(
+        originalContent = submittedContent,
+        originalHash = newHash.ifBlank { computeSha256(submittedContent) },
+        isModified = content != submittedContent,
+        diskConflict = false,
+        diskContentOnConflict = ""
+    )
+
+internal fun OpenTab.afterSaveAs(destinationAtStart: OpenTab?, submittedContent: String, newHash: String): OpenTab {
+    // Immutable tab identity also detects edits followed by undo or a close and reopen.
+    val refresh = this === destinationAtStart && !isModified && !diskConflict && content == originalContent
+    val buffer = if (refresh) copy(content = submittedContent) else this
+    return buffer.afterSave(submittedContent, newHash)
+}
+
 enum class TabDiskUpdateResult {
     NO_CHANGE,
     AUTO_UPDATED,
@@ -170,19 +186,13 @@ object IdeDaemonManager {
         }
     }
 
-    fun markTabSaved(path: String, newHash: String = "") {
-        _openTabs.value = _openTabs.value.map { tab ->
-            if (tab.path == path) {
-                val finalHash = newHash.ifBlank { computeSha256(tab.content) }
-                tab.copy(
-                    originalContent = tab.content,
-                    originalHash = finalHash,
-                    isModified = false,
-                    diskConflict = false,
-                    diskContentOnConflict = ""
-                )
-            } else tab
+    /** Returns true only if the open buffer still matches the completed write. */
+    fun markTabSaved(path: String, submittedContent: String, newHash: String): Boolean {
+        val updated = _openTabs.value.map { tab ->
+            if (tab.path == path) tab.afterSave(submittedContent, newHash) else tab
         }
+        _openTabs.value = updated
+        return updated.any { it.path == path && !it.isModified }
     }
 
     fun updateTabFromDisk(path: String, diskContent: String, diskHash: String = ""): TabDiskUpdateResult {
@@ -256,6 +266,18 @@ object IdeDaemonManager {
         if (_activeTabPath.value == oldPath) {
             _activeTabPath.value = newPath
         }
+    }
+
+    fun completeSaveAs(path: String, name: String, submittedContent: String, hash: String, destinationAtStart: OpenTab?) {
+        val tabs = _openTabs.value
+        if (tabs.none { it.path == path }) {
+            openOrSelectTab(path, name, submittedContent, hash)
+            return
+        }
+        _openTabs.value = tabs.map { tab ->
+            if (tab.path == path) tab.afterSaveAs(destinationAtStart, submittedContent, hash) else tab
+        }
+        _activeTabPath.value = path
     }
 
     fun openOrSelectTab(path: String, name: String, content: String, hash: String = "", isReadOnly: Boolean = false, isExternal: Boolean = false) {

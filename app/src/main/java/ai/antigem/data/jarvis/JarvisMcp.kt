@@ -3,6 +3,12 @@ package ai.antigem.data.jarvis
 import android.content.Context
 import ai.antigem.i18n.L
 import ai.antigem.data.agent.ChatCompletionMonitor
+import ai.antigem.data.agent.claude.ClaudeQuotaGroups
+import ai.antigem.data.preferences.AuthPreferences
+import ai.antigem.data.remote.AgyBridgeService
+import ai.antigem.domain.model.ModelGroupPrefs
+import ai.antigem.domain.model.QuotaAgent
+import okhttp3.Request
 import ai.antigem.data.daemon.IdeApiClient
 import ai.antigem.data.daemon.ProjectItem
 import ai.antigem.data.daemon.IdeDaemonManager
@@ -146,7 +152,7 @@ object JarvisMcp {
             "title" to prop("string", "Short name, 2-5 words (e.g. \"Release build\")"),
             "team" to prop("string", "One of your teams (jarvis_team_create): its agent, model, project and role are used unless given here"),
             "agent" to prop("string", "claude, agy, opencode, codex or dsh (default: the team's, else the app's new-chat agent). OpenCode runs any provider's models (OpenAI-compatible, NVIDIA, Groq, free models); Codex is OpenAI's agent on the user's ChatGPT plan; dsh is DeepSeek Harness (the user's API keys and own endpoints)", listOf("claude", "agy", "opencode", "codex", "dsh")),
-            "model" to prop("string", "Model id or part of its name (default: the team's, else the agent's default)"),
+            "model" to prop("string", "Model id or part of its name (omit for automatic routing when enabled, otherwise the team or agent default)"),
             "effort" to prop("string", "Reasoning effort / thinking level for claude (low, medium, high, xhigh, max), codex (e.g. low, medium, high, xhigh) or dsh (the model's own levels, e.g. off, low, medium, high, max); default: the model's default. AGY has a model per thinking level: choose it with model instead"),
             "project" to prop("string", "Project name or path to work in (default: the team's, else the active project)"),
             "open" to prop("boolean", "Also show the chat on screen (default false)"), managerId))
@@ -853,6 +859,16 @@ object JarvisMcp {
         }
     }
 
+    private suspend fun routingSnapshot(read: suspend () -> List<AiModel>): List<AiModel> =
+        try {
+            withTimeoutOrNull(2000) { read() }.orEmpty()
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            // A failed optional metadata lookup must not prevent the normal task launch.
+            emptyList()
+        }
+
     private suspend fun taskStart(args: JSONObject, caller: String): JSONObject {
         val goal = args.optString("goal").trim()
         if (goal.isEmpty()) return error("goal is required")
@@ -867,11 +883,75 @@ object JarvisMcp {
         val projectArg = args.optString("project").trim().ifBlank { team?.project.orEmpty() }
         val project = if (projectArg.isBlank()) null else findProject(projectArg) ?: return error("No project matches \"$projectArg\". Use jarvis_ide_list_projects.")
         val modelArg = args.optString("model").trim().ifBlank { if (team != null && team.agent == agent) team.model else "" }
-        val model = modelArg.takeIf { it.isNotEmpty() }?.let { findModel(it, modelsFor(agent))?.id ?: return error("No ${agent.name.lowercase()} model matches \"$it\".") }
+        val manual = modelArg.takeIf { it.isNotEmpty() }?.let { findModel(it, modelsFor(agent))?.id ?: return error("No ${agent.name.lowercase()} model matches \"$it\".") }
+        val auto = JarvisTaskRouter.shouldRoute(
+            JarvisPreferences.autoTaskModel.value, manual, team != null, args.optString("effort").trim()
+        )
+        val route = if (auto) {
+            val defaultId = when (agent) {
+                AgentKind.OPENCODE -> vm.openCodeBackend.prefs.model.value
+                AgentKind.CODEX -> vm.codexBackend.prefs.model.value
+                AgentKind.DSH -> vm.dshBackend.prefs.model.value
+                else -> ""
+            }
+            val candidates = when (agent) {
+                AgentKind.OPENCODE -> with(vm.openCodeBackend) {
+                    if (!JarvisTaskRouter.catalogReady(isRefreshingModels.value, modelsError.value)) emptyList()
+                    else availableModels.value.filter { isModelVisible(it.id) }
+                }
+                AgentKind.DSH -> with(vm.dshBackend) {
+                    val live = models.value
+                    if (!JarvisTaskRouter.catalogReady(isRefreshingModels.value, modelsError.value)) emptyList()
+                    else availableModels.value.filter { m -> live.any { "${it.provider}/${it.id}" == m.id } }
+                }
+                AgentKind.CODEX -> with(vm.codexBackend) {
+                    val limits = rateLimits.value
+                    val exhausted = !defaultId.startsWith('@') && !JarvisTaskRouter.codexQuotaAvailable(
+                        limits?.primary?.usedPercent, limits?.secondary?.usedPercent
+                    )
+                    val ready = JarvisTaskRouter.catalogReady(
+                        isRefreshingModels.value, modelsError.value, fresh = routingCatalogFresh.value
+                    )
+                    if (exhausted || !ready) emptyList()
+                    else availableModels.value
+                }
+                AgentKind.CLAUDE -> routingSnapshot {
+                    val backend = vm.claudeBackend
+                    fun ready() = JarvisTaskRouter.catalogReady(backend.isRefreshingModels.value, backend.modelsError.value) &&
+                        backend.settingsEndpoint.value == null && backend.settingsConflicts.value.isEmpty()
+                    if (!ready()) return@routingSnapshot emptyList()
+                    // Same bridge and settings endpoint as ClaudeBridgeClient, with no task data.
+                    val request = Request.Builder()
+                        .url(AuthPreferences.currentBridgeHttpUrl.trimEnd('/') + "/api/claude/settings").build()
+                    val settings = JarvisTaskRouter.awaitSettings(AgyBridgeService.instance.client.newCall(request))
+                    if (settings == null || !ready()) return@routingSnapshot emptyList()
+                    JarvisTaskRouter.claudeModels(
+                        settings, backend.modelInfos.value, modelsFor(agent),
+                        ClaudeQuotaGroups.groups(vm.claudeAccount.usage.value, backend.rateLimits.value),
+                        ModelGroupPrefs.overrides(QuotaAgent.CLAUDE).value
+                    )
+                }
+                AgentKind.AGY -> routingSnapshot {
+                    val backend = vm.agyBackend
+                    val saved = vm.authPreferences.enabledModelIds.first()
+                    val ready = JarvisTaskRouter.catalogReady(
+                        backend.isRefreshingModels.value, error = null, fresh = backend.routingCatalogFresh.value
+                    )
+                    if (!ready) return@routingSnapshot emptyList()
+                    val quotas = backend.quotas.value
+                    JarvisTaskRouter.agyModels(saved, backend.enabledModelIds.value, modelsFor(agent)).filter { m ->
+                        JarvisTaskRouter.agyQuotaAvailable(m, quotas)
+                    }
+                }
+                AgentKind.LOCAL -> emptyList()
+            }
+            JarvisTaskRouter.choose(agent, goal, defaultId, candidates)
+        } else null
+        val model = manual ?: route?.id
         val effort = effortArg(args, agent, model).getOrElse { return error(it.message ?: "Unknown effort") }
         val t = JarvisTasks.start(
             agent, goal, args.optString("title").ifBlank { null }, model, project?.path,
-            owner = caller, team = team?.name.orEmpty(), brief = subAgentBrief(team), effort = effort
+            owner = caller, team = team?.name.orEmpty(), brief = subAgentBrief(team), effort = effort, routing = route?.reason.orEmpty()
         )
         // work started: the autopilot's patience starts over
         JarvisManagers.resetNudges(caller)
@@ -881,7 +961,11 @@ object JarvisMcp {
             vm.requestViewMode("CHAT")
         }
         return json(JSONObject().put("task_id", t.id).put("title", t.title).put("agent", agent.name.lowercase()).put("status", "started")
-            .apply { if (team != null) put("team", team.name) }
+            .apply {
+                if (team != null) put("team", team.name)
+                if (route != null) put("routing", route.reason)
+                if (model != null) put("model", model)
+            }
             .put("note", NO_WAIT_NOTE))
     }
 
@@ -967,6 +1051,7 @@ object JarvisMcp {
         if (t.team.isNotBlank()) put("team", t.team)
         put("started", ago(t.createdAt)); put("last_change", ago(t.updatedAt))
         if (t.note.isNotBlank()) put("note", t.note)
+        if (t.routing.isNotBlank()) put("routing", t.routing)
         if (t.project.isNotBlank()) put("project", t.project.substringAfterLast('/'))
         if (t.followUps > 0) put("follow_ups", t.followUps)
         if (vm.currentConversation.value?.id == t.id) put("on_screen", true)

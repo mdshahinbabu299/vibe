@@ -231,6 +231,30 @@ private fun TaskPill(t: JarvisTasks.Task, onClick: () -> Unit) {
     }
 }
 
+@Composable
+internal fun TaskListToggle(expanded: Boolean, shown: Int, total: Int, onToggle: () -> Unit) {
+    val action = if (expanded) L.common.collapse else L.common.expand
+    Text(
+        "$action ($shown/$total)", color = Cyan, fontSize = 12.sp,
+        modifier = Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onToggle).padding(vertical = 10.dp)
+    )
+}
+
+@Composable
+internal fun TaskMetadata(t: JarvisTasks.Task, age: String, color: Color) {
+    val project = t.project.trim().replace('\\', '/').trimEnd('/').substringAfterLast('/')
+    val routing = t.routing.trim()
+    val note = t.note.trim().takeIf { it.isNotEmpty() && it != "Working" && it != routing }
+    Text(
+        listOfNotNull(t.team.takeIf { it.isNotBlank() }, agentLabel(t.agent.name), t.state.label, age, note).joinToString(" · "),
+        fontSize = 11.sp, color = color, maxLines = 1, overflow = TextOverflow.Ellipsis
+    )
+    val details = listOf(project, routing).filter { it.isNotBlank() }.joinToString(" · ")
+    if (details.isNotEmpty()) {
+        Text(details, fontSize = 11.sp, lineHeight = 15.sp, color = color, maxLines = 2, overflow = TextOverflow.Ellipsis)
+    }
+}
+
 /** Everything of one manager: mission steps, teams, tasks. */
 @Composable
 private fun Board(key: String, m: JarvisManagers.Manager, mine: List<JarvisTasks.Task>, onOpenChat: (String) -> Unit) {
@@ -300,7 +324,12 @@ private fun Board(key: String, m: JarvisManagers.Manager, mine: List<JarvisTasks
         }
         BoardTitle(L.jarvis.commandCenter.tasks)
         if (mine.isEmpty()) Text(L.jarvis.commandCenter.noneYet, fontSize = 12.sp, color = onSurface.copy(alpha = 0.5f))
-        mine.take(20).forEach { t ->
+        var showAll by remember(key) { mutableStateOf(false) }
+        val shown = if (showAll) mine else mine.take(20)
+        if (mine.size > 20) {
+            TaskListToggle(showAll, shown.size, mine.size) { showAll = !showAll }
+        }
+        shown.forEach { t ->
             val c = taskColor(t.state)
             Row(
                 Modifier.fillMaxWidth().padding(top = 4.dp).clip(RoundedCornerShape(10.dp)).clickable(role = Role.Button) { onOpenChat(t.id) }.padding(vertical = 4.dp),
@@ -310,10 +339,7 @@ private fun Board(key: String, m: JarvisManagers.Manager, mine: List<JarvisTasks
                 Spacer(Modifier.width(8.dp))
                 Column(Modifier.weight(1f)) {
                     Text(t.title, fontSize = 12.5.sp, color = onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(
-                        listOfNotNull(t.team.takeIf { it.isNotBlank() }, agentLabel(t.agent.name), t.state.label, age(t.createdAt), t.note.takeIf { it.isNotBlank() && it != "Working" }).joinToString(" · "),
-                        fontSize = 10.5.sp, color = c.copy(alpha = 0.9f), maxLines = 1, overflow = TextOverflow.Ellipsis
-                    )
+                    TaskMetadata(t, age(t.createdAt), c.copy(alpha = 0.9f))
                 }
                 IconMini(Icons.AutoMirrored.Filled.OpenInNew, L.common.open, onSurface.copy(alpha = 0.6f)) { onOpenChat(t.id) }
                 if (t.active) IconMini(Icons.Filled.Stop, L.common.stop, Danger) { scope.launch { JarvisTasks.stop(t.id) } }

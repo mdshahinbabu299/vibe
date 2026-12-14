@@ -163,7 +163,7 @@ class LocalPtySession(
     init {
         Log.d(
             TAG,
-            "[$id] Initializing session: name=$name, isSsh=$isSsh, winIdx=$tmuxWindowIndex, paneId=$initialPaneId, dir=$workingDirectory"
+            "[$id] Initializing session: isSsh=$isSsh, winIdx=$tmuxWindowIndex"
         )
         val isChroot = !isSsh && (rawShellArgs != null || ai.antigem.data.local.chroot.ChrootManager.isActive(context))
         if (isSsh || preparedForChroot != isChroot) prepareRuntime(context, termux = !isSsh && !isChroot)
@@ -332,11 +332,10 @@ class LocalPtySession(
                     val target = assignedPaneId ?: (tmuxWindowIndex?.let { "$tmuxSessionName:$it" } ?: "")
                     val targetArg = if (target.isNotEmpty()) "-t $target " else ""
                     val cmd = "capture-pane ${targetArg}-e -p -J -S -500\n"
-                    Log.d(TAG, "[$id] Requesting initial history ($target): $cmd")
                     sshOut?.write(cmd.toByteArray(Charsets.UTF_8))
                     sshOut?.flush()
-                } catch (e: Exception) {
-                    Log.e(TAG, "[$id] Failed to write capture-pane command", e)
+                } catch (_: Exception) {
+                    Log.e(TAG, "[$id] Failed to write capture-pane command")
                 }
             }
             // Fallback: if capture-pane response doesn't arrive within 1.5s, unblock live stream
@@ -443,11 +442,9 @@ class LocalPtySession(
 
     private val tmuxParser: TmuxControlParser = TmuxControlParser(
         onPaneOutput = { paneId, data ->
-            val preview =
-                String(data.take(60).toByteArray(), Charsets.ISO_8859_1).replace("\n", "\\n").replace("\r", "\\r")
             Log.d(
                 TAG,
-                "[$id] onPaneOutput: paneId=$paneId (assigned=$assignedPaneId, histRestored=$isInitialHistoryRestored, bytes=${data.size}) -> \"$preview\""
+                "[$id] onPaneOutput: histRestored=$isInitialHistoryRestored, bytes=${data.size}"
             )
 
             val targetPane = assignedPaneId
@@ -457,7 +454,6 @@ class LocalPtySession(
             }
             if (assignedPaneId == null && (tmuxWindowIndex == null || tmuxWindowIndex == 1)) {
                 assignedPaneId = paneId
-                Log.d(TAG, "[$id] Auto-assigned initial primary paneId=$assignedPaneId from output")
             }
             if (paneId == assignedPaneId && data.isNotEmpty()) {
                 if (!isInitialHistoryRestored) {
@@ -486,7 +482,6 @@ class LocalPtySession(
                                 val target = assignedPaneId ?: (tmuxWindowIndex?.let { "$tmuxSessionName:$it" } ?: "")
                                 val targetArg = if (target.isNotEmpty()) "-t $target " else ""
                                 val cmd = "clear-history ${targetArg}\n"
-                                Log.d(TAG, "[$id] Sending clear-history: $cmd")
                                 sshOut?.write(cmd.toByteArray(Charsets.UTF_8))
                                 sshOut?.flush()
                             } catch (_: Exception) {
@@ -499,9 +494,7 @@ class LocalPtySession(
         onRawFallbackOutput = { data, offset, length ->
             if (!tmuxParser.isControlModeActive) {
                 val chunk = data.copyOfRange(offset, offset + length)
-                val preview =
-                    String(chunk.take(60).toByteArray(), Charsets.ISO_8859_1).replace("\n", "\\n").replace("\r", "\\r")
-                Log.d(TAG, "[$id] FALLBACK -> EMULATOR: len=${chunk.size} -> \"$preview\"")
+                Log.d(TAG, "[$id] FALLBACK -> EMULATOR: len=${chunk.size}")
                 sessionScope.launch(Dispatchers.Main) {
                     terminalSession.emulator?.append(chunk, chunk.size)
                     notifyTextChanged()
@@ -516,7 +509,6 @@ class LocalPtySession(
                 synchronized(sshWriteLock) {
                     try {
                         val cmd = "refresh-client -C ${ptyCols},${ptyRows}\n"
-                        Log.d(TAG, "[$id] Sending initial refresh-client: $cmd")
                         sshOut?.write(cmd.toByteArray(Charsets.UTF_8))
                         sshOut?.flush()
                     } catch (_: Exception) {
@@ -526,21 +518,18 @@ class LocalPtySession(
         },
         onWindowClose = { windowId ->
             val closedWinId = windowId.trim().substringBefore(" ")
-            Log.d(TAG, "[$id] Tmux window closed event: $closedWinId (assignedWin=$assignedWindowId, assignedPane=$assignedPaneId)")
             if (!assignedWindowId.isNullOrBlank() && (closedWinId == assignedWindowId || closedWinId.removePrefix("@") == assignedWindowId?.removePrefix("@"))) {
                 notifySessionClosed(L.local.terminalManager.processExited)
             } else {
                 scheduleDebouncedInfoUpdate(50)
             }
         },
-        onWindowRenamed = { event ->
-            Log.d(TAG, "[$id] Window renamed event from tmux: $event")
+        onWindowRenamed = { _ ->
             requestInfoUpdate()
         },
         onPaneExited = { paneId ->
             val cleanPane = paneId.trim().substringBefore(" ")
             val myPane = assignedPaneId?.trim()
-            Log.d(TAG, "[$id] Tmux pane exited event: $cleanPane (assigned: $myPane)")
             if (!myPane.isNullOrBlank() && (cleanPane == myPane || cleanPane.removePrefix("%") == myPane.removePrefix("%"))) {
                 notifySessionClosed(L.local.terminalManager.processExited)
             } else {
@@ -548,18 +537,13 @@ class LocalPtySession(
             }
         },
         onExit = { reason ->
-            Log.d(TAG, "[$id] Tmux exited: $reason")
             notifySessionClosed(reason ?: L.local.terminalManager.processExited)
         },
-        onCommandResponse = { cmdNum, data, isError ->
-            val preview =
-                String(data.take(80).toByteArray(), Charsets.ISO_8859_1).replace("\n", "\\n").replace("\r", "\\r")
-            Log.d(TAG, "[$id] CMD_RESP: num=$cmdNum, err=$isError, len=${data.size} -> \"$preview\"")
+        onCommandResponse = { _, data, isError ->
             if (isError) {
                 val str = String(data, Charsets.UTF_8).trim()
                 val target = assignedPaneId ?: assignedWindowId
                 if (target != null && (str.contains("can't find") || str.contains("no such")) && str.contains(target)) {
-                    Log.d(TAG, "[$id] Target $target no longer exists on remote ($str), notifying session closed")
                     notifySessionClosed(L.local.terminalManager.processExited)
                 }
             } else if (data.isNotEmpty()) {
@@ -575,15 +559,11 @@ class LocalPtySession(
                         str.lines().find { it.contains("ANTIGEM_PANE_ID:") }?.substringAfter("ANTIGEM_PANE_ID:")?.trim()
                     if (!extracted.isNullOrEmpty()) {
                         assignedPaneId = extracted
-                        Log.d(TAG, "[$id] Bound session to pane $assignedPaneId from command response")
                     }
                 } else if (!isInitialHistoryRestored) {
                     isInitialHistoryRestored = true
                     val formatted = normalizeHistoryNewlines(data)
-                    val formattedPreview =
-                        String(formatted.take(80).toByteArray(), Charsets.ISO_8859_1).replace("\n", "\\n")
-                            .replace("\r", "\\r")
-                    Log.d(TAG, "[$id] Restoring initial history (${formatted.size} bytes): \"$formattedPreview\"")
+                    Log.d(TAG, "[$id] Restoring initial history (${formatted.size} bytes)")
                     // capture-pane is the authoritative snapshot of the pane; discard earlyOutputBuffer
                     synchronized(earlyOutputBuffer) {
                         earlyOutputBuffer.reset()
@@ -615,10 +595,8 @@ class LocalPtySession(
                 val extracted = event.substringAfter("ANTIGEM_PANE_ID:").trim()
                 if (extracted.isNotEmpty()) {
                     assignedPaneId = extracted
-                    Log.d(TAG, "[$id] Bound session to pane $assignedPaneId from unhandled event")
                 }
             }
-            Log.d(TAG, "[$id] Tmux -CC event: $event")
         }
     )
 
@@ -638,7 +616,6 @@ class LocalPtySession(
         if (assignedPaneId == null && !pId.isNullOrBlank()) {
             assignedPaneId = pId
         } else if (!assignedPaneId.isNullOrBlank() && !pId.isNullOrBlank() && pId != assignedPaneId) {
-            Log.d(TAG, "[$id] Current pane $assignedPaneId is dead (fallback to $pId), notifying session closed")
             notifySessionClosed(L.local.terminalManager.processExited)
             return
         }
@@ -694,10 +671,6 @@ class LocalPtySession(
         val formattedTitle = formatTmuxTitle(winIdx, winName)
         if (_title.value != formattedTitle) {
             _title.value = formattedTitle
-            Log.d(
-                TAG,
-                "[$id] Realtime title updated: $formattedTitle (win=$winIdx, name=$winName, path=$panePath, paneId=$pId, alt=$isAlt, mouse=$mouseAny)"
-            )
         }
     }
 
@@ -761,24 +734,20 @@ class LocalPtySession(
     fun sendRawToSsh(bytes: ByteArray, offset: Int = 0, count: Int = bytes.size) {
         if (count <= 0 || _isExited.value) return
         val copy = bytes.copyOfRange(offset, offset + count)
-        val repr = String(copy, Charsets.UTF_8).replace("\n", "\\n").replace("\r", "\\r")
-        val hex = TmuxControlParser.encodeToHex(copy)
-        Log.d(TAG, "[$id] APP -> SSH: \"$repr\" (hex=$hex)")
         sessionScope.launch(sshInputDispatcher) {
             synchronized(sshWriteLock) {
                 try {
                     if (tmuxParser.isControlModeActive) {
                         val target = assignedPaneId ?: (tmuxWindowIndex?.let { "$tmuxSessionName:$it" } ?: "")
+                        val hex = TmuxControlParser.encodeToHex(copy)
                         val cmd = if (target.isNotEmpty()) "send-keys -t $target -H $hex\n" else "send-keys -H $hex\n"
-                        Log.d(TAG, "[$id] SSH write (control): $cmd")
                         sshOut?.write(cmd.toByteArray(Charsets.UTF_8))
                     } else {
-                        Log.d(TAG, "[$id] SSH write (raw): $count bytes")
                         sshOut?.write(copy)
                     }
                     sshOut?.flush()
-                } catch (e: Exception) {
-                    Log.e(TAG, "[$id] SSH write error", e)
+                } catch (_: Exception) {
+                    Log.e(TAG, "[$id] SSH write error")
                 }
             }
         }
@@ -807,8 +776,8 @@ class LocalPtySession(
                     callbackField.isAccessible = true
                     callbackField.set(handler, android.os.Handler.Callback { true })
                 }
-            } catch (e: Exception) {
-                Log.w(TAG, "[$id] Failed to hook mMainThreadHandler", e)
+            } catch (_: Exception) {
+                Log.w(TAG, "[$id] Failed to hook mMainThreadHandler")
             }
 
             val sessionField = emulator.javaClass.getDeclaredField("mSession")
@@ -818,7 +787,6 @@ class LocalPtySession(
                     val preview =
                         String(data.copyOfRange(offset, offset + count), Charsets.ISO_8859_1).replace("\n", "\\n")
                             .replace("\r", "\\r")
-                    Log.d(TAG, "[$id] Emulator Output: count=$count -> \"$preview\"")
                     if (!tmuxParser.isControlModeActive) {
                         sendRawToSsh(data, offset, count)
                     } else {
@@ -854,15 +822,14 @@ class LocalPtySession(
             }
             sessionField.set(emulator, sshOutput)
             Log.d(TAG, "[$id] Successfully hooked emulator mSession for SSH output redirection")
-        } catch (e: Exception) {
-            Log.e(TAG, "[$id] Failed to hook emulator for SSH output redirection", e)
+        } catch (_: Exception) {
+            Log.e(TAG, "[$id] Failed to hook emulator for SSH output redirection")
         }
     }
 
     private suspend fun connectSsh() = withContext(Dispatchers.IO) {
         try {
             val winIdx = tmuxWindowIndex ?: 1
-            Log.d(TAG, "[$id] Starting SSH connection to $sshUser@$sshHost:$sshPort (winIdx=$winIdx)...")
             if (sshHost.isBlank() || sshUser.isBlank()) {
                 notifySessionClosed(
                     if (AuthPreferences.currentRemoteMode) L.local.terminalManager.sshIsNotSetUpOpen
@@ -898,7 +865,6 @@ class LocalPtySession(
                     "tmux -CC new-session -A -t $tmuxSessionName -s ${tmuxSessionName}_\${targetWin} \\; select-window -t $tmuxSessionName:\$targetWin \\; display-message -p -t $tmuxSessionName:\$targetWin \"ANTIGEM_INFO:#{window_index}|#{window_name}|#{pane_current_path}|#{pane_id}|#{alternate_on}|#{mouse_any_flag}|#{mouse_sgr_flag}|#{window_id}\"; " +
                     "else \${SHELL:-sh}; fi"
 
-            Log.d(TAG, "[$id] Executing SSH command: $tmuxCmd")
 
             val channel = session.openChannel("exec") as ChannelExec
             channel.setCommand(tmuxCmd)
@@ -942,7 +908,7 @@ class LocalPtySession(
                 }
             }
         } catch (e: Exception) {
-            Log.e(TAG, "[$id] SSH session error", e)
+            Log.e(TAG, "[$id] SSH session error")
             notifySessionClosed(
                 L.local.terminalManager.sshNotConnectedToSshuserSshhost(sshUser, sshHost, sshPort, ai.antigem.data.remote.RemoteServerManager.friendly(e))
             )
@@ -955,7 +921,6 @@ class LocalPtySession(
     fun notifySessionClosed(reason: String? = null) {
         if (_isExited.value) return
         _isExited.value = true
-        Log.d(TAG, "[$id] notifySessionClosed: reason=$reason")
         val why = if (reason.isNullOrBlank()) "" else "\r\n\r\n\u001b[1;31m$reason\u001b[0m"
         if (!showExitNotice) {
             if (why.isNotEmpty()) writeToEmulator("$why\r\n")
@@ -1018,9 +983,8 @@ class LocalPtySession(
             android.os.Handler(android.os.Looper.getMainLooper()).post {
                 android.widget.Toast.makeText(context, L.local.terminalManager.copiedText, android.widget.Toast.LENGTH_SHORT).show()
             }
-            Log.d(TAG, "Copied ${text.length} chars to clipboard")
-        } catch (e: Exception) {
-            Log.e(TAG, "Failed to copy text to clipboard", e)
+        } catch (_: Exception) {
+            Log.e(TAG, "Failed to copy text to clipboard")
         }
     }
 
@@ -1037,8 +1001,8 @@ class LocalPtySession(
                     }
                 }
             }
-        } catch (e: Exception) {
-            Log.e(TAG, "Failed to paste text from clipboard", e)
+        } catch (_: Exception) {
+            Log.e(TAG, "Failed to paste text from clipboard")
         }
     }
 
@@ -1047,32 +1011,33 @@ class LocalPtySession(
     override fun onTerminalCursorStateChange(state: Boolean) {}
     override fun getTerminalCursorStyle(): Int = LocalTerminalManager.currentCursorStyleInt
 
+    // Terminal callbacks and exceptions can contain arbitrary terminal text. Keep only severity.
     override fun logError(tag: String, message: String) {
-        Log.e(TAG, "[$id][TermuxError] $message")
+        Log.e(TAG, "[$id][TermuxError]")
     }
 
     override fun logWarn(tag: String, message: String) {
-        Log.w(TAG, "[$id][TermuxWarn] $message")
+        Log.w(TAG, "[$id][TermuxWarn]")
     }
 
     override fun logInfo(tag: String, message: String) {
-        Log.i(TAG, "[$id][TermuxInfo] $message")
+        Log.i(TAG, "[$id][TermuxInfo]")
     }
 
     override fun logDebug(tag: String, message: String) {
-        Log.d(TAG, "[$id][TermuxDebug] $message")
+        Log.d(TAG, "[$id][TermuxDebug]")
     }
 
     override fun logVerbose(tag: String, message: String) {
-        Log.v(TAG, "[$id][TermuxVerbose] $message")
+        Log.v(TAG, "[$id][TermuxVerbose]")
     }
 
     override fun logStackTraceWithMessage(tag: String, message: String, e: Exception) {
-        Log.e(TAG, "[$id][TermuxStack] $message", e)
+        Log.e(TAG, "[$id][TermuxStack]")
     }
 
     override fun logStackTrace(tag: String, e: Exception) {
-        Log.e(TAG, "[$id][TermuxStack]", e)
+        Log.e(TAG, "[$id][TermuxStack]")
     }
 
     fun write(text: String) {
@@ -1101,7 +1066,6 @@ class LocalPtySession(
 
     fun writeCodePoint(prependEscape: Boolean, codePoint: Int) {
         if (_isExited.value) return
-        Log.d(TAG, "[$id] writeCodePoint: prependEscape=$prependEscape, codePoint=$codePoint")
         val str = if (prependEscape) {
             "\u001B" + String(Character.toChars(codePoint))
         } else {
@@ -1150,14 +1114,13 @@ class LocalPtySession(
                             val target = tmuxWindowIndex?.let { "$tmuxSessionName:$it" } ?: ""
                             val targetArg = if (target.isNotEmpty()) "-t $target " else ""
                             val cmd = "refresh-client -C ${cols},${rows}\nresize-window ${targetArg}-x ${cols} -y ${rows}\n"
-                            Log.d(TAG, "[$id] Sending debounced resize: $cmd")
                             sshOut?.write(cmd.toByteArray(Charsets.UTF_8))
                             sshOut?.flush()
                         }
                     }
                     sshChannel?.setPtySize(cols, rows, widthPx, heightPx)
-                } catch (e: Exception) {
-                    Log.w(TAG, "[$id] Failed to update SSH PTY size", e)
+                } catch (_: Exception) {
+                    Log.w(TAG, "[$id] Failed to update SSH PTY size")
                 }
             }
         }
@@ -1240,8 +1203,8 @@ object LocalTerminalManager {
             val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             prefs.edit().putInt(KEY_LAST_ACTIVE_TMUX_INDEX, winIndex).apply()
             Log.d(TAG, "[Manager] Persisted last active tmux index: $winIndex")
-        } catch (e: Exception) {
-            Log.w(TAG, "[Manager] Failed to persist last active tmux index", e)
+        } catch (_: Exception) {
+            Log.w(TAG, "[Manager] Failed to persist last active tmux index")
         }
     }
 
@@ -1293,7 +1256,6 @@ object LocalTerminalManager {
         val port = authPrefs.termuxSshPort.firstOrNull() ?: 8022
         val user = authPrefs.termuxSshUser.firstOrNull() ?: "root"
         val pass = authPrefs.termuxSshPass.firstOrNull() ?: "root"
-        Log.d(TAG, "[Manager] Preferences: useSsh=$useSsh, host=$host, port=$port, user=$user")
 
         if (!useSsh) {
             return withContext(Dispatchers.Main) {
@@ -1328,10 +1290,6 @@ object LocalTerminalManager {
                 val sortedWindows = discoveredWindows.sortedBy { it.index }
                 val restoredList = sortedWindows.map { win ->
                     val winTitle = formatTmuxTitle(win.index, win.name)
-                    Log.d(
-                        TAG,
-                        "[Manager] Restoring session for window ${win.index} (name=${win.name}, title=$winTitle, paneId=${win.paneId})"
-                    )
                     LocalPtySession(
                         id = "session-tmux-${win.index}",
                         initialTitle = winTitle,
@@ -1408,7 +1366,6 @@ object LocalTerminalManager {
         pass: String
     ): List<TmuxWindowInfo> = withContext(Dispatchers.IO) {
         try {
-            Log.d(TAG, "[Probe] Connecting SSH to $user@$host:$port for window probe...")
             val session = ai.antigem.data.ssh.SshSessionFactory.open(host, port, user, pass, connectTimeoutMs = 4000)
 
             try {
@@ -1424,14 +1381,12 @@ object LocalTerminalManager {
                         "tmux set-option -t $TMUX_SESSION_NAME set-titles off 2>/dev/null; " +
                         "tmux set-option -t $TMUX_SESSION_NAME mouse on 2>/dev/null; " +
                         "tmux list-windows -t $TMUX_SESSION_NAME -F \"#{window_index}|#{window_name}|#{pane_current_path}|#{pane_id}|#{window_id}\" 2>/dev/null || echo \"\""
-                Log.d(TAG, "[Probe] Executing: $probeCmd")
                 val channel = session.openChannel("exec") as ChannelExec
                 channel.setCommand(probeCmd)
                 val input = channel.inputStream
                 channel.connect(4000)
                 val output = input.bufferedReader().readText()
                 channel.disconnect()
-                Log.d(TAG, "[Probe] Raw output:\n$output")
 
                 val list = mutableListOf<TmuxWindowInfo>()
                 output.lines().forEach { line ->
@@ -1449,13 +1404,12 @@ object LocalTerminalManager {
                     }
                 }
                 list.sortBy { it.index }
-                Log.d(TAG, "[Probe] Discovered windows parsed: $list")
                 return@withContext list
             } finally {
                 session.disconnect()
             }
-        } catch (e: Exception) {
-            Log.w(TAG, "[Probe] Error probing tmux windows (may not exist yet)", e)
+        } catch (_: Exception) {
+            Log.w(TAG, "[Probe] Error probing tmux windows (may not exist yet)")
             return@withContext emptyList()
         }
     }
@@ -1494,14 +1448,12 @@ object LocalTerminalManager {
                         "else " +
                         "tmux new-window -d -t $TMUX_SESSION_NAME $dirArg-P -F \"#{window_index}|#{window_name}|#{pane_current_path}|#{pane_id}|#{window_id}\"; " +
                         "fi"
-                Log.d(TAG, "[Manager] Pre-creating window: $cmd")
                 val channel = session.openChannel("exec") as ChannelExec
                 channel.setCommand(cmd)
                 val input = channel.inputStream
                 channel.connect(4000)
                 val output = input.bufferedReader().readText().trim()
                 channel.disconnect()
-                Log.d(TAG, "[Manager] Created window output: $output")
                 val validLine = output.lines().lastOrNull { it.contains("|") }
                 if (validLine != null) {
                     val parts = validLine.split("|")
@@ -1518,8 +1470,8 @@ object LocalTerminalManager {
             } finally {
                 session.disconnect()
             }
-        } catch (e: Exception) {
-            Log.w(TAG, "[Manager] Error pre-creating remote tmux window", e)
+        } catch (_: Exception) {
+            Log.w(TAG, "[Manager] Error pre-creating remote tmux window")
             return@withContext null
         }
     }
@@ -1548,7 +1500,6 @@ object LocalTerminalManager {
                 }
                 val nextWinIndex = (existingIndices.maxOrNull() ?: _sessions.value.size) + 1
                 val resolvedTitle = sessionTitle ?: if (forceShell == "bash") "Bash $nextWinIndex" else "$nextWinIndex"
-                Log.d(TAG, "[Manager] Creating local session $nextWinIndex (forceShell=$forceShell, title=$resolvedTitle)")
                 val newSession = LocalPtySession(
                     id = "session-$nextWinIndex-${System.currentTimeMillis() % 10000}",
                     initialTitle = resolvedTitle,
@@ -1621,15 +1572,10 @@ object LocalTerminalManager {
             _sessions.value = filtered + newSession
             _activeSessionId.value = newSession.id
             saveLastActiveTmuxIndex(context, nextWinIndex)
-            Log.d(
-                TAG,
-                "[Manager] Created and activated new tab session ${newSession.id} (winIdx=$nextWinIndex, paneId=$initialPaneId, title=$winTitle)"
-            )
         }
     }
 
     fun selectSession(id: String, context: Context? = null) {
-        Log.d(TAG, "[Manager] Selecting session $id (previous=${_activeSessionId.value})")
         _activeSessionId.value = id
         val session = _sessions.value.find { it.id == id }
         val winIdx = session?.tmuxWindowIndex
@@ -1662,7 +1608,6 @@ object LocalTerminalManager {
     }
 
     fun closeSession(id: String) {
-        Log.d(TAG, "[Manager] closeSession requested for $id")
         val current = _sessions.value
         val toClose = current.find { it.id == id }
         val remaining = current.filterNot { it.id == id }
@@ -1692,14 +1637,12 @@ object LocalTerminalManager {
             // Asynchronously kill remote tmux window/pane without killing grouped session (which unlinks other windows)
             managerScope.launch(Dispatchers.IO) {
                 try {
-                    Log.d(TAG, "[Manager] Connecting SSH to kill remote target (pane=$paneId, winIdx=$winIdx)...")
                     val session = ai.antigem.data.ssh.SshSessionFactory.open(user = user, host = host, port = port, pass = pass, connectTimeoutMs = 4000)
                     try {
                         val channel = session.openChannel("exec") as ChannelExec
                         val targetCmd = if (!paneId.isNullOrBlank()) "tmux kill-pane -t $paneId 2>/dev/null; " else ""
                         val winCmd = if (winIdx != null) "tmux kill-window -t $TMUX_SESSION_NAME:$winIdx 2>/dev/null; " else ""
                         val cmd = UNIVERSAL_SSH_PATH + targetCmd + winCmd
-                        Log.d(TAG, "[Manager] Executing remote kill: $cmd")
                         channel.setCommand(cmd)
                         val input = channel.inputStream
                         channel.connect(4000)
@@ -1709,8 +1652,8 @@ object LocalTerminalManager {
                     } finally {
                         session.disconnect()
                     }
-                } catch (e: Exception) {
-                    Log.w(TAG, "[Manager] Error killing remote target", e)
+                } catch (_: Exception) {
+                    Log.w(TAG, "[Manager] Error killing remote target")
                 }
             }
         }
@@ -1737,7 +1680,6 @@ object LocalTerminalManager {
                         val clientKills =
                             windowIndices.joinToString("; ") { "tmux kill-session -t ${TMUX_SESSION_NAME}_$it 2>/dev/null" }
                         val cmd = UNIVERSAL_SSH_PATH + clientKills
-                        Log.d(TAG, "[Manager] Disconnecting client attachments: $cmd")
                         channel.setCommand(cmd)
                         val input = channel.inputStream
                         channel.connect(4000)

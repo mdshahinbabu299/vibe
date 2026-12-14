@@ -421,15 +421,16 @@ fun CodexModelSheet(backend: CodexChatBackend, onOpenSettings: () -> Unit, onDis
                     byProvider.map { (id, list) -> ai.antigem.ui.models.ProviderChip(id, list.first().baseName.ifBlank { id }, list.size, list.any { it.id == selected }) }
             }
             val shownProvider = filter.takeIf { f -> chips.any { it.key == f } }.orEmpty()
+            val search = query.trim()
             fun matches(m: ai.antigem.domain.model.AiModel) =
-                query.isBlank() || m.displayName.contains(query, true) || m.id.contains(query, true) || m.description.contains(query, true)
+                search.isEmpty() || m.displayName.contains(search, true) || m.id.contains(search, true) || m.description.contains(search, true)
             val ownShown = if (shownProvider.isEmpty() || shownProvider == OWN_MODELS) own.filter(::matches) else emptyList()
             val custom = byProvider.filterKeys { shownProvider.isEmpty() || it == shownProvider }
                 .mapValues { (_, list) -> list.filter(::matches) }.filterValues { it.isNotEmpty() }
             if (windows.isNotEmpty() && ownShown.isNotEmpty()) {
                 ai.antigem.ui.models.QuotaGroupHeader(title = L.codex.chatUi.allModels, accent = CodexAccent, count = own.size, windows = windows)
             } else Spacer(Modifier.height(10.dp))
-            if (models.size > 8) {
+            if (models.size > 8 || query.isNotEmpty()) {
                 androidx.compose.material3.OutlinedTextField(
                     value = query, onValueChange = { query = it }, singleLine = true,
                     leadingIcon = { Icon(Icons.Outlined.Search, null) }, placeholder = { Text(L.codex.providers.searchModels) },
@@ -445,6 +446,12 @@ fun CodexModelSheet(backend: CodexChatBackend, onOpenSettings: () -> Unit, onDis
                 Spacer(Modifier.height(8.dp))
             }
             error?.let { Text(it, fontSize = 12.5.sp, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(vertical = 6.dp)) }
+            if (search.isNotEmpty() && ownShown.isEmpty() && custom.isEmpty()) {
+                Text(
+                    L.opencode.settings.noModelsMatch, fontSize = 12.5.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(vertical = 12.dp)
+                )
+            }
             LazyColumn(Modifier.fillMaxWidth().heightIn(max = 520.dp)) {
                 items(ownShown, key = { it.id }) { m -> CodexModelRow(m, m.id == selected) { backend.selectModel(m.id); onDismiss() } }
                 custom.forEach { (_, list) ->

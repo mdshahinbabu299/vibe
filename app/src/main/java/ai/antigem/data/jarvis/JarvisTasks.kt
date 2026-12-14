@@ -74,7 +74,8 @@ object JarvisTasks {
         /** The Jarvis manager that started it and gets its news: [JarvisManagers.VOICE] or a Jarvis text chat's id. */
         val owner: String = JarvisManagers.VOICE,
         /** The manager's team that works on it (empty: none). */
-        val team: String = ""
+        val team: String = "",
+        val routing: String = ""
     ) {
         val active: Boolean get() = state.active
     }
@@ -177,7 +178,7 @@ object JarvisTasks {
         agent: AgentKind, goal: String, title: String?, modelId: String?, projectPath: String?,
         owner: String = JarvisManagers.VOICE, team: String = "", brief: String? = null,
         /** Reasoning effort for Claude Code / Codex (already checked against the model); null = the model's default. */
-        effort: String? = null
+        effort: String? = null, routing: String = ""
     ): Task {
         val text = goal.trim()
         require(text.isNotEmpty()) { "The task needs a goal." }
@@ -285,7 +286,7 @@ object JarvisTasks {
         val task = Task(
             id = id, agent = agent,
             title = title?.trim()?.takeIf { it.isNotEmpty() }?.take(60) ?: shortTitle(text),
-            goal = text.take(600), project = projectPath.orEmpty(), note = "Started",
+            goal = text.take(600), project = projectPath.orEmpty(), note = routing.ifBlank { "Started" }, routing = routing,
             owner = JarvisManagers.ownerOrVoice(owner), team = team.trim()
         )
         put(task)
@@ -399,11 +400,19 @@ object JarvisTasks {
         return true
     }
 
-    /** Removes the finished tasks from the list. */
-    fun clearFinished() {
-        _tasks.value.filter { !it.active }.forEach { release(it.id) }
-        _tasks.value = _tasks.value.filter { it.active }
-        save()
+    /** Removes only finished tasks belonging to the specified manager. */
+    fun clearFinished(owner: String) {
+        while (true) {
+            val current = _tasks.value
+            val (finished, remaining) = current.partition {
+                !it.active && JarvisManagers.ownerOrVoice(it.owner) == owner
+            }
+            if (finished.isEmpty()) return
+            if (!_tasks.compareAndSet(current, remaining)) continue
+            finished.forEach { release(it.id) }
+            save()
+            return
+        }
     }
 
     /** The task's waiting question, if any (Claude tasks). */
@@ -695,7 +704,7 @@ object JarvisTasks {
                 put("id", t.id); put("agent", t.agent.name); put("title", t.title); put("goal", t.goal); put("project", t.project)
                 put("state", t.state.name); put("created", t.createdAt); put("turn", t.turnAt); put("updated", t.updatedAt)
                 put("seen", t.seenRunning); put("follow", t.followUps); put("note", t.note); put("result", t.result.take(RESULT_MAX + 1)); put("chars", t.resultChars); put("adopted", t.adopted)
-                put("owner", t.owner); put("team", t.team)
+                put("owner", t.owner); put("team", t.team); put("routing", t.routing)
             })
         }
         prefs?.edit()?.putString("list", arr.toString())?.apply()
@@ -719,7 +728,7 @@ object JarvisTasks {
                     updatedAt = o.optLong("updated", now), progressAt = now, seenRunning = false,
                     followUps = o.optInt("follow"), note = o.optString("note"), result = o.optString("result"), resultChars = o.optInt("chars"),
                     reported = true, adopted = o.optBoolean("adopted"),
-                    owner = o.optString("owner").ifBlank { JarvisManagers.VOICE }, team = o.optString("team")
+                    owner = o.optString("owner").ifBlank { JarvisManagers.VOICE }, team = o.optString("team"), routing = o.optString("routing")
                 )
             }
         }.getOrDefault(emptyList())

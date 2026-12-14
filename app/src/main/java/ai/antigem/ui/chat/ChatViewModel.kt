@@ -2187,7 +2187,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         _isSharedConversationLoading.value = true
         sharedConversationLoadJob = viewModelScope.launch(Dispatchers.IO) {
             try {
-                val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                val bytes = context.contentResolver.openInputStream(uri)?.use { SharedChatArchive.read(it) }
                 if (bytes != null && bytes.isNotEmpty()) {
                     val shownTitle = sharedArchiveTitle(bytes) ?: name ?: "chat"
                     val notImported = suspend {
@@ -2258,12 +2258,24 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                     withContext(Dispatchers.Main) {
                         ai.antigem.ui.components.AppToastHelper.showToast(L.chat.viewModel.loadedSharedChatTitle(parsed.title), ai.antigem.ui.components.ChatToastType.SUCCESS)
                     }
+                } else {
+                    throw java.io.IOException("Empty or unavailable shared chat")
                 }
             } catch (e: Exception) {
                 if (e is kotlinx.coroutines.CancellationException) return@launch
                 Log.e("ChatViewModel", "Failed to load shared conversation from uri $uri: ${e.message}", e)
                 withContext(Dispatchers.Main) {
-                    ai.antigem.ui.components.AppToastHelper.showToast(L.chat.viewModel.failedToLoadSharedChatFile, ai.antigem.ui.components.ChatToastType.ERROR)
+                    val message = when ((e as? SharedChatArchive.LimitExceeded)?.limit) {
+                        SharedChatArchive.Limit.FILE -> L.chat.viewModel.sharedFileTooLarge
+                        SharedChatArchive.Limit.EXPANDED -> L.chat.viewModel.sharedContentsTooLarge
+                        SharedChatArchive.Limit.MANIFEST -> L.chat.viewModel.sharedManifestTooLarge
+                        SharedChatArchive.Limit.ENTRIES -> L.chat.viewModel.sharedTooManyEntries
+                        null -> when (e) {
+                            is java.util.zip.ZipException, is java.io.EOFException -> L.chat.viewModel.sharedArchiveDamaged
+                            else -> L.chat.viewModel.failedToLoadSharedChatFile
+                        }
+                    }
+                    ai.antigem.ui.components.AppToastHelper.showToast(message, ai.antigem.ui.components.ChatToastType.ERROR)
                 }
             } finally {
                 _isSharedConversationLoading.value = false
@@ -2272,17 +2284,14 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     /** The title in a `.antigem` archive's manifest.json, for the import question (null: none). */
-    private fun sharedArchiveTitle(bytes: ByteArray): String? = runCatching {
-        java.util.zip.ZipInputStream(bytes.inputStream()).use { zip ->
-            while (true) {
-                val entry = zip.nextEntry ?: break
-                if (entry.name == "manifest.json") {
-                    return@runCatching org.json.JSONObject(zip.readBytes().toString(Charsets.UTF_8)).optString("title").trim().take(80).ifBlank { null }
-                }
-            }
+    private fun sharedArchiveTitle(bytes: ByteArray): String? {
+        val manifest = SharedChatArchive.manifest(bytes) ?: return null
+        return try {
+            org.json.JSONObject(manifest).optString("title").trim().take(80).ifBlank { null }
+        } catch (_: org.json.JSONException) {
             null
         }
-    }.getOrNull()
+    }
 
     /**
      * A restored Antigravity chat can only be shown once the hub is up (its steps come from the hub): open it then.

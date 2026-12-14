@@ -681,7 +681,7 @@ fun IdeScreen(
                                     } else {
                                         // Normal project/workspace file -> direct save to its server path
                                         coroutineScope.launch {
-                                            val currentContent = currentEditorView?.getText() ?: activeTab.content
+                                            val currentContent = IdeDaemonManager.openTabs.value.find { it.path == activeTab.path }?.content ?: return@launch
                                             val result = IdeApiClient.saveFileDetailed(
                                                 path = activeTab.path,
                                                 content = currentContent,
@@ -690,7 +690,7 @@ fun IdeScreen(
                                             )
                                             when (result) {
                                                 is FileSaveResult.Success -> {
-                                                    IdeDaemonManager.markTabSaved(activeTab.path, result.hash)
+                                                    IdeDaemonManager.markTabSaved(activeTab.path, currentContent, result.hash)
                                                     Toast.makeText(context, L.ide.screen.saved, Toast.LENGTH_SHORT).show()
                                                 }
                                                 is FileSaveResult.Conflict -> {
@@ -1683,8 +1683,9 @@ fun IdeScreen(
                     confirmButton = {
                         Button(
                             onClick = {
-                                val target = tabToClose ?: return@Button
+                                val path = tabToClose?.path ?: return@Button
                                 tabToClose = null
+                                val target = IdeDaemonManager.openTabs.value.find { it.path == path } ?: return@Button
                                 coroutineScope.launch {
                                     val res = IdeApiClient.saveFileDetailed(
                                         path = target.path,
@@ -1693,8 +1694,10 @@ fun IdeScreen(
                                         force = false
                                     )
                                     if (res is FileSaveResult.Success) {
-                                        IdeDaemonManager.closeTab(target.path)
-                                        Toast.makeText(context, L.ide.screen.savedAndClosed, Toast.LENGTH_SHORT).show()
+                                        val canClose = IdeDaemonManager.markTabSaved(target.path, target.content, res.hash)
+                                        if (canClose) IdeDaemonManager.closeTab(target.path)
+                                        val message = if (canClose) L.ide.screen.savedAndClosed else L.ide.screen.saved
+                                        Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
                                     } else if (res is FileSaveResult.Conflict) {
                                         conflictDialogTab = target.copy(diskConflict = true, diskContentOnConflict = res.diskContent)
                                     } else {
@@ -1742,8 +1745,9 @@ fun IdeScreen(
                     confirmButton = {
                         Button(
                             onClick = {
-                                val target = conflictDialogTab ?: return@Button
+                                val path = conflictDialogTab?.path ?: return@Button
                                 conflictDialogTab = null
+                                val target = IdeDaemonManager.openTabs.value.find { it.path == path } ?: return@Button
                                 coroutineScope.launch {
                                     val res = IdeApiClient.saveFileDetailed(
                                         path = target.path,
@@ -1751,7 +1755,7 @@ fun IdeScreen(
                                         force = true
                                     )
                                     if (res is FileSaveResult.Success) {
-                                        IdeDaemonManager.markTabSaved(target.path, res.hash)
+                                        IdeDaemonManager.markTabSaved(target.path, target.content, res.hash)
                                         Toast.makeText(context, L.ide.screen.savedOverwritten, Toast.LENGTH_SHORT).show()
                                     } else {
                                         Toast.makeText(context, L.ide.screen.failedToOverwriteDisk, Toast.LENGTH_SHORT).show()
@@ -1880,9 +1884,10 @@ fun IdeScreen(
                         } else {
                             "$cleanFolder/$cleanFileName"
                         }
-                        val contentToSave = currentEditorView?.getText()
-                            ?: IdeDaemonManager.openTabs.value.find { it.path == tabToSave.path }?.content
-                            ?: tabToSave.content
+                        val tabsAtStart = IdeDaemonManager.openTabs.value
+                        val destinationAtStart = tabsAtStart.find { it.path == fullPath }
+                        val contentToSave = tabsAtStart.find { it.path == tabToSave.path }?.content
+                            ?: return@FileExplorerDialog
 
                         android.util.Log.d("IdeScreen", "[SaveAs] Saving external file: targetFullPath='$fullPath', folder='$cleanFolder', file='$cleanFileName', contentLength=${contentToSave.length}")
 
@@ -1894,9 +1899,11 @@ fun IdeScreen(
                                 force = true
                             )
                             if (res is FileSaveResult.Success) {
-                                IdeDaemonManager.closeTab(tabToSave.path)
-                                IdeDaemonManager.openOrSelectTab(fullPath, cleanFileName, contentToSave, res.hash)
-                                IdeDaemonManager.markTabSaved(fullPath, res.hash)
+                                val source = IdeDaemonManager.openTabs.value.find { it.path == tabToSave.path }
+                                if (source?.content == contentToSave && tabToSave.path != fullPath) {
+                                    IdeDaemonManager.closeTab(tabToSave.path)
+                                }
+                                IdeDaemonManager.completeSaveAs(fullPath, cleanFileName, contentToSave, res.hash, destinationAtStart)
                                 saveAsDialogTab = null
                                 refreshProjectsAndTree()
                                 Toast.makeText(context, L.ide.screen.savedToFullpath(fullPath), Toast.LENGTH_SHORT).show()

@@ -203,7 +203,7 @@ fun SharedChatLoadingDialog(
                 Spacer(modifier = Modifier.height(6.dp))
 
                 Text(
-                    text = L.components.sharedChatViewerModal.readingTrajectoryStepsAndConversation,
+                    text = L.components.sharedChatViewerModal.mobileImportLimits,
                     fontSize = 12.5.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     textAlign = androidx.compose.ui.text.style.TextAlign.Center,

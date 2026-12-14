@@ -109,6 +109,10 @@ class AgyChatBackend(
     private val _availableModels = MutableStateFlow<List<AiModel>>(AiModel.DEFAULT_MODELS)
     val availableModels: StateFlow<List<AiModel>> = _availableModels.asStateFlow()
 
+    // Manual selection can keep using cached models while automatic routing waits.
+    private val _routingCatalogFresh = MutableStateFlow(false)
+    val routingCatalogFresh: StateFlow<Boolean> = _routingCatalogFresh.asStateFlow()
+
     init {
         // the usage pill under a reply names its model, as the "Switched to …" divider does
         trajectoryEngine.modelDisplayName = { id ->
@@ -484,8 +488,21 @@ class AgyChatBackend(
     private var loginJob: Job? = null
     private var loginPollJob: Job? = null
     private var authCheckJob: Job? = null
-    private var refreshQuotasJob: Job? = null
     private var lastAuthCheckTimeMs = 0L
+
+    private val catalogLock = Any()
+    private var refreshQuotasJob: Job? = null
+
+    private fun replaceCatalogRefresh(next: Job?) {
+        val previous = synchronized(catalogLock) {
+            val old = refreshQuotasJob
+            refreshQuotasJob = next
+            _routingCatalogFresh.value = false
+            _isRefreshingModels.value = next != null
+            old
+        }
+        previous?.cancel()
+    }
 
     fun onDrawerOpened() {
         val isLoggedIn = _agyAuthInfo.value.isLoggedIn
@@ -523,7 +540,7 @@ class AgyChatBackend(
     ) {
         if (accountChanged) {
             quotaAfterRunJob?.cancel()
-            refreshQuotasJob?.cancel()
+            replaceCatalogRefresh(null)
         }
         authCheckJob?.cancel()
         authCheckJob = backendScope.launch {
@@ -566,6 +583,12 @@ class AgyChatBackend(
                 val info = res.getOrThrow()
                 val emailSwitched = info.isLoggedIn && info.email.isNotBlank() &&
                     !info.email.equals(emailBefore, ignoreCase = true)
+                if (!info.isLoggedIn || emailSwitched || (accountChanged && emailBefore == null)) {
+                    quotaAfterRunJob?.cancel()
+                    resetQuotaState()
+                } else if (accountChanged) {
+                    replaceCatalogRefresh(null)
+                }
                 _agyAuthInfo.value = info
                 agyBridgeService.updateAuthState(isAuth = info.isLoggedIn, isChecking = false)
                 if (info.isLoggedIn) {
@@ -573,10 +596,6 @@ class AgyChatBackend(
                     _isAuthBusy.value = false
                     _pendingLoginUrl.value = null
                     loginPollJob?.cancel()
-                    if (emailSwitched || (accountChanged && emailBefore == null)) {
-                        quotaAfterRunJob?.cancel()
-                        resetQuotaState()
-                    }
                     if (userInitiated) {
                         _authFeedbackMessage.tryEmit("Signed in as ${info.displayName.ifBlank { info.email }}")
                     } else if (accountChanged && emailSwitched) {
@@ -584,8 +603,6 @@ class AgyChatBackend(
                     }
                     refreshQuotas(force = accountChanged || emailSwitched || forceQuotaRefresh)
                 } else {
-                    quotaAfterRunJob?.cancel()
-                    resetQuotaState()
                     if (userInitiated) {
                         _authFeedbackMessage.tryEmit("Not signed in.")
                     }
@@ -620,6 +637,7 @@ class AgyChatBackend(
                         val res = agyHubClient.fetchDetailedAuthInfo(hubUrl)
                         if (res.isSuccess && res.getOrThrow().isLoggedIn) {
                             val authed = res.getOrThrow()
+                            replaceCatalogRefresh(null)
                             _agyAuthInfo.value = authed
                             agyBridgeService.updateAuthState(isAuth = true, isChecking = false)
                             lastAuthCheckTimeMs = System.currentTimeMillis()
@@ -659,6 +677,7 @@ class AgyChatBackend(
             val preCheck = agyHubClient.fetchDetailedAuthInfo(hubUrl)
             if (preCheck.isSuccess && preCheck.getOrThrow().isLoggedIn) {
                 val authed = preCheck.getOrThrow()
+                replaceCatalogRefresh(null)
                 _agyAuthInfo.value = authed
                 agyBridgeService.updateAuthState(isAuth = true, isChecking = false)
                 lastAuthCheckTimeMs = System.currentTimeMillis()
@@ -701,6 +720,7 @@ class AgyChatBackend(
 
     fun logoutFromAgyHub() {
         if (_isAuthBusy.value) return
+        replaceCatalogRefresh(null)
         stopLoginAttempt()
         _isAuthBusy.value = true
 
@@ -708,6 +728,7 @@ class AgyChatBackend(
             val hubUrl = AuthPreferences.currentHubUrl
             try {
                 agyHubClient.authLogout(hubUrl)
+                replaceCatalogRefresh(null)
                 _agyAuthInfo.value = ai.antigem.data.remote.AgyHubClient.AgyAuthInfo(
                     status = ai.antigem.data.remote.AgyHubClient.AgyAuthStatus.UNAUTHENTICATED,
                     isLoggedIn = false
@@ -2853,9 +2874,9 @@ class AgyChatBackend(
     }
 
     fun refreshQuotas(force: Boolean = true, showToastFeedback: Boolean = false) {
-        refreshQuotasJob?.cancel()
+        var catalogPublished = false
         val job = backendScope.launch(start = CoroutineStart.LAZY) {
-            _isRefreshingModels.value = true
+            val refresh = coroutineContext[Job]!!
             var failureError: String? = null
             var cancelled = false
             try {
@@ -2869,8 +2890,12 @@ class AgyChatBackend(
                 if (modelsRes.isSuccess) {
                     val models = modelsRes.getOrThrow()
                     if (models.isNotEmpty()) {
-                        ai.antigem.data.remote.AgyHubClient.updateModelRegistry(models)
-                        _availableModels.value = models
+                        synchronized(catalogLock) {
+                            refresh.ensureActive()
+                            if (refreshQuotasJob !== refresh) return@launch
+                            ai.antigem.data.remote.AgyHubClient.updateModelRegistry(models)
+                            _availableModels.value = models
+                        }
                         val currentSelected = _selectedModelId.value
                         val existingValidModel = if (currentSelected.isNotBlank()) {
                             models.find { it.id == currentSelected || it.key == currentSelected }
@@ -2886,6 +2911,7 @@ class AgyChatBackend(
                             val savedId = authPrefs.preferredModelId.firstOrNull()
                             val savedKey = authPrefs.preferredModelKey.firstOrNull()
                             val savedName = authPrefs.preferredModelName.firstOrNull()
+                            refresh.ensureActive()
 
                             val matched = models.find {
                                 (!savedKey.isNullOrBlank() && (it.key.equals(savedKey, ignoreCase = true) || it.id == savedKey)) ||
@@ -2903,6 +2929,7 @@ class AgyChatBackend(
                         }
 
                         recomputeEnabledModels()
+                        catalogPublished = true
                     }
                 } else {
                     failureError = modelsRes.exceptionOrNull()?.message
@@ -2928,12 +2955,10 @@ class AgyChatBackend(
                 cancelled = true
                 throw e
             } catch (e: Exception) {
+                catalogPublished = false
                 android.util.Log.e("GeminiApp", "Error refreshing models & quotas from hub: ${e.message}")
                 failureError = e.message
             } finally {
-                if (refreshQuotasJob === coroutineContext[Job]) {
-                    _isRefreshingModels.value = false
-                }
                 if (showToastFeedback && !cancelled) {
                     withContext(Dispatchers.Main) {
                         if (failureError != null) {
@@ -2950,7 +2975,17 @@ class AgyChatBackend(
                 }
             }
         }
-        refreshQuotasJob = job
+        replaceCatalogRefresh(job)
+        // Cancellation can still win after publication, including during preference or user lookups.
+        job.invokeOnCompletion { cause ->
+            synchronized(catalogLock) {
+                if (refreshQuotasJob === job) {
+                    refreshQuotasJob = null
+                    _routingCatalogFresh.value = cause == null && catalogPublished && _agyAuthInfo.value.isLoggedIn
+                    _isRefreshingModels.value = false
+                }
+            }
+        }
         job.start()
     }
 
@@ -3272,6 +3307,7 @@ class AgyChatBackend(
     }
 
     fun resetQuotaState() {
+        replaceCatalogRefresh(null)
         _quotas.value = emptyList()
         _quotaSummary.value = null
     }

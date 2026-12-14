@@ -686,6 +686,17 @@ fun JarvisSettingsSectionPage(page: JarvisSettingsPage, cardBg: Color, cardBorde
             JarvisSettingsPage.TASKS -> {
                 JCard(cardBg, cardBorder, "") {
                     JHint(L.jarvis.settings.sayBuildTheReleaseAndTell)
+                    val autoModel by P.autoTaskModel.state.collectAsState()
+                    SearchableSetting(
+                        SettingsSection.JARVIS_TASKS, L.jarvis.settings.autoTaskModel,
+                        hint = L.jarvis.settings.autoTaskModelHint, keywords = "automatic model routing delegation"
+                    ) {
+                        JSwitch(L.jarvis.settings.autoTaskModel, L.jarvis.settings.autoTaskModelHint, autoModel) { P.autoTaskModel.set(it) }
+                    }
+                    if (autoModel) {
+                        val tasks by ai.antigem.data.jarvis.JarvisTasks.tasks.collectAsState()
+                        tasks.firstOrNull { it.routing.isNotBlank() }?.let { JHint("${it.title} · ${it.routing}") }
+                    }
                     val routing by P.eventRouting.state.collectAsState()
                     Text(
                         L.jarvis.settings.whenATaskFinishesFailsOr, fontSize = 13.sp, fontWeight = FontWeight.Medium,

@@ -27,6 +27,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -37,6 +38,8 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
@@ -165,6 +168,10 @@ class CodexChatBackend(
 
     private val _availableModels = MutableStateFlow<List<AiModel>>(emptyList())
     val availableModels: StateFlow<List<AiModel>> = _availableModels.asStateFlow()
+    private val _routingCatalogFresh = MutableStateFlow(false)
+    /** Only the latest official model/list can authorize routing. Cached picker entries may outlive it. */
+    val routingCatalogFresh: StateFlow<Boolean> = _routingCatalogFresh.asStateFlow()
+    private var catalogGeneration = 0L
     private val _modelsError = MutableStateFlow<String?>(null)
     val modelsError: StateFlow<String?> = _modelsError.asStateFlow()
     private val _isRefreshingModels = MutableStateFlow(false)
@@ -358,6 +365,7 @@ class CodexChatBackend(
                         is CodexSocketEvent.Opened -> backoff = 1_000L
                         is CodexSocketEvent.Frame -> handleFrame(ev.frame)
                         is CodexSocketEvent.Closed -> {
+                            if (ev.disabled || ev.outdated) invalidateCatalog()
                             if (ev.disabled) { _state.value = CodexState.DISABLED; off = true }
                             if (ev.outdated) { _state.value = CodexState.OUTDATED; off = true }
                             if (!off && _state.value == CodexState.READY) {
@@ -375,6 +383,7 @@ class CodexChatBackend(
 
     /** Codex was turned off: stop everything and forget its chats. */
     fun stop() {
+        invalidateCatalog()
         loopJob?.cancel(); loopJob = null
         eventsJob?.cancel(); eventsJob = null
         detach()
@@ -397,6 +406,7 @@ class CodexChatBackend(
     }
 
     override fun retryConnections() {
+        invalidateCatalog()
         backendScope.launch {
             refreshStatus(showProgress = true)
             refreshProviders()
@@ -432,6 +442,7 @@ class CodexChatBackend(
             .onSuccess { st ->
                 _status.value = st
                 if (!st.installed) {
+                    invalidateCatalog()
                     _account.value = null
                     _rateLimits.value = null
                     _login.value = null
@@ -441,6 +452,7 @@ class CodexChatBackend(
                 refreshAccount()
             }
             .onFailure { e ->
+                invalidateCatalog()
                 _state.value = when {
                     e is CodexUnavailableException && e.disabled -> CodexState.DISABLED
                     e is CodexUnavailableException && e.outdated -> CodexState.OUTDATED
@@ -457,12 +469,18 @@ class CodexChatBackend(
             .onSuccess { res ->
                 val o = res.obj()
                 val acc = o.o("account")
-                _account.value = acc?.let { CodexAccount(it.str("type").orEmpty(), it.str("email"), it.str("planType")) }
+                val account = acc?.let { CodexAccount(it.str("type").orEmpty(), it.str("email"), it.str("planType")) }
                 val needsAuth = o?.get("requiresOpenaiAuth")?.toString() == "true"
-                _state.value = if (acc == null && needsAuth) CodexState.SIGNED_OUT else CodexState.READY
+                val state = if (acc == null && needsAuth) CodexState.SIGNED_OUT else CodexState.READY
+                synchronized(this) {
+                    if (_account.value != account || _state.value != state) invalidateCatalog()
+                    _account.value = account
+                    _state.value = state
+                }
                 if (acc != null) refreshRateLimits()
             }
             .onFailure { e ->
+                invalidateCatalog()
                 // Codex did not start (or answer): the status shows why
                 _state.value = CodexState.ERROR
                 _status.value = (_status.value ?: CodexStatus()).copy(error = e.message)
@@ -515,6 +533,7 @@ class CodexChatBackend(
                             refreshStatus()
                             if (ok) {
                                 if (action == "uninstall") {
+                                    invalidateCatalog()
                                     if (deleteData) {
                                         lastServerList = emptyList()
                                         _conversations.value = emptyList()
@@ -539,6 +558,7 @@ class CodexChatBackend(
     }
 
     fun restartServer(onDone: (String?) -> Unit = {}) {
+        invalidateCatalog()
         backendScope.launch {
             val r = client.restart()
             refreshStatus()
@@ -574,6 +594,7 @@ class CodexChatBackend(
     }
 
     fun logout() {
+        invalidateCatalog()
         backendScope.launch {
             client.rpc("account/logout")
                 .onSuccess { refreshAccount() }
@@ -583,11 +604,24 @@ class CodexChatBackend(
 
     // ------------------------------------------------------------------ models, threads
 
+    // Share publishModels' monitor so superseded responses cannot replace even the picker data.
+    @Synchronized
+    private fun invalidateCatalog(refreshing: Boolean = false): Long {
+        val generation = ++catalogGeneration
+        _routingCatalogFresh.value = false
+        if (generation == catalogGeneration) _isRefreshingModels.value = refreshing
+        return generation
+    }
+
     fun refreshModels() {
+        val generation = invalidateCatalog(refreshing = true)
+        var published = false
         backendScope.launch {
-            _isRefreshingModels.value = true
-            try {
-                client.rpc("model/list", buildJsonObject { put("limit", 100) })
+            val result = client.rpc("model/list", buildJsonObject { put("limit", 100) })
+            synchronized(this@CodexChatBackend) {
+                if (generation != catalogGeneration) return@launch
+                ensureActive()
+                result
                     .onSuccess { res ->
                         allModelIds = res.obj().a("data").orEmpty().mapNotNull { it.obj().str("id") }.toSet()
                         val raw = res.obj().a("data").orEmpty().mapNotNull { it.obj() }.filter { it.str("hidden") != "true" }
@@ -612,14 +646,22 @@ class CodexChatBackend(
                         officialError = if (list.isEmpty()) L.agent.codexChatBackend.noModelsSignInToCodex else null
                         officialLoaded = true
                         publishModels()
+                        published = list.any { it.id.isNotBlank() }
                     }
                     .onFailure {
+                        if (it is kotlinx.coroutines.CancellationException) throw it
                         officialError = it.message
                         officialLoaded = true
                         publishModels()
                     }
-            } finally {
+            }
+        }.invokeOnCompletion { cause ->
+            synchronized(this) {
+                if (generation != catalogGeneration) return@invokeOnCompletion
                 _isRefreshingModels.value = false
+                if (generation == catalogGeneration && cause == null && published) {
+                    _routingCatalogFresh.value = true
+                }
             }
         }
     }
@@ -717,6 +759,7 @@ class CodexChatBackend(
     fun importConfigProvider(id: String, chatgptDefault: Boolean, onDone: (CodexProviderResponse) -> Unit) {
         backendScope.launch {
             val res = client.importConfigProvider(id, chatgptDefault).getOrElse { CodexProviderResponse(error = it.message ?: L.codex.providers.failed) }
+            if (chatgptDefault && res.success) invalidateCatalog()
             refreshProviders()
             // the ChatGPT login may be Codex's default again: its models and account
             if (chatgptDefault && res.success) {
@@ -1507,9 +1550,17 @@ class CodexChatBackend(
     /** One MCP server of Codex's config, with its live state (null until a chat connected it). */
     data class McpServer(val name: String, val config: JsonObject, val status: String?, val error: String?, val toolCount: Int)
 
-    private suspend fun readMcpConfig(): JsonObject =
-        client.rpc("config/read", buildJsonObject { put("includeLayers", false) }).getOrThrow()
-            .obj().o("config").o("mcp_servers") ?: JsonObject(emptyMap())
+    private val mcpWrites = Mutex()
+
+    private suspend fun readMcpConfig(): JsonObject {
+        val config = client.rpc("config/read", buildJsonObject { put("includeLayers", false) })
+            .getOrThrow().obj().o("config") ?: error(L.settings.mcpDeviceId.serverChanged)
+        return when (val servers = config["mcp_servers"]) {
+            null, JsonNull -> JsonObject(emptyMap())
+            is JsonObject -> servers
+            else -> error(L.settings.mcpDeviceId.serverChanged)
+        }
+    }
 
     /** The MCP servers in Codex's config (`mcp_servers`), with their state. */
     suspend fun mcpList(): Result<List<McpServer>> = runCatching {
@@ -1534,47 +1585,56 @@ class CodexChatBackend(
     /** Names of the MCP servers in Codex's config. */
     suspend fun mcpServerNames(): Result<Set<String>> = runCatching { readMcpConfig().keys }
 
-    private suspend fun writeMcp(name: String, value: JsonElement): Result<Unit> = runCatching {
-        client.rpc("config/batchWrite", buildJsonObject {
-            put("edits", JsonArray(listOf(buildJsonObject { put("keyPath", "mcp_servers.$name"); put("value", value); put("mergeStrategy", "replace") })))
-            put("reloadUserConfig", true)
-        }).getOrThrow()
+    // Serializes this backend only. External writers can still race config/read + batchWrite.
+    private suspend fun writeMcp(
+        name: String, value: JsonElement, field: String = "",
+        validate: ((JsonObject) -> Boolean)? = null
+    ): Result<Unit> = runCatching {
+        check(isMcpPathSegment(name)) { L.settings.mcpDeviceId.serverChanged }
+        mcpWrites.withLock {
+            if (validate != null) check(validate(readMcpConfig())) { L.settings.mcpDeviceId.serverChanged }
+            writeConfigValue("mcp_servers.$name$field", value)
+        }
         client.rpc("config/mcpServer/reload")
     }
 
-    /** Adds (or replaces) a local MCP server (a command Codex starts) for every Codex chat. */
-    suspend fun addLocalMcp(name: String, command: List<String>, env: Map<String, String>): Result<Unit> {
+    suspend fun addLocalMcp(
+        name: String, command: List<String>, env: Map<String, String>,
+        reviewed: McpServer? = null
+    ): Result<Unit> {
         if (command.isEmpty()) return Result.failure(IllegalArgumentException("The command is empty"))
         return writeMcp(name, buildJsonObject {
             put("command", command.first())
             if (command.size > 1) put("args", JsonArray(command.drop(1).map { JsonPrimitive(it) }))
             if (env.isNotEmpty()) put("env", JsonObject(env.mapValues { JsonPrimitive(it.value) }))
-        })
+            if (reviewed?.config.bool("enabled") == false) put("enabled", false)
+        }) { current -> matchesMcpReview(current, name, reviewed) }
     }
 
-    /** Adds (or replaces) a remote (HTTP) MCP server for every Codex chat. */
-    suspend fun addRemoteMcp(name: String, url: String, headers: Map<String, String>): Result<Unit> =
-        writeMcp(name, buildJsonObject {
-            put("url", url)
-            if (headers.isNotEmpty()) put("http_headers", JsonObject(headers.mapValues { JsonPrimitive(it.value) }))
-        })
+    /** A missing review means create only. Catalog adds also reserve the reviewed endpoint. */
+    suspend fun addRemoteMcp(
+        name: String, url: String, headers: Map<String, String>,
+        reviewed: McpServer? = null, sameEndpoint: ((String?) -> Boolean)? = null
+    ): Result<Unit> = writeMcp(name, buildJsonObject {
+        put("url", url)
+        if (headers.isNotEmpty()) put("http_headers", JsonObject(headers.mapValues { JsonPrimitive(it.value) }))
+        if (reviewed?.config.bool("enabled") == false) put("enabled", false)
+    }) { current -> matchesMcpReview(current, name, reviewed, sameEndpoint) }
 
     /** Edits the saved headers in place, including for a server that is turned off. */
-    internal suspend fun updateMcpHeaders(name: String, url: String, headers: Map<String, String>): Result<Unit> = runCatching {
-        val config = readMcpConfig().o(name)
-        check('.' !in name && McpDeviceId.isAppEndpoint(url) && config.str("url") == url &&
-            config.o("env_http_headers").orEmpty().keys.none(McpDeviceId::isHeader)) { L.settings.mcpDeviceId.serverChanged }
-        writeConfigValue("mcp_servers.$name.http_headers", JsonObject(headers.mapValues { JsonPrimitive(it.value) }))
-        client.rpc("config/mcpServer/reload")
-    }
+    internal suspend fun updateMcpHeaders(reviewed: McpServer, headers: Map<String, String>): Result<Unit> =
+        writeMcp(reviewed.name, JsonObject(headers.mapValues { JsonPrimitive(it.value) }), ".http_headers") { current ->
+            matchesMcpReview(current, reviewed.name, reviewed) &&
+                McpDeviceId.isAppEndpoint(reviewed.config.str("url")) &&
+                reviewed.config.o("env_http_headers").orEmpty().keys.none(McpDeviceId::isHeader)
+        }
 
     suspend fun removeMcp(name: String): Result<Unit> = writeMcp(name, JsonNull)
 
-    /** Turns server [name] off or on for every Codex chat (`enabled` of its entry in config.toml). */
-    suspend fun setMcpEnabled(name: String, enabled: Boolean): Result<Unit> = runCatching {
-        writeConfigValue("mcp_servers.$name.enabled", JsonPrimitive(enabled))
-        client.rpc("config/mcpServer/reload")
-    }
+    suspend fun setMcpEnabled(reviewed: McpServer, enabled: Boolean): Result<Unit> =
+        writeMcp(reviewed.name, JsonPrimitive(enabled), ".enabled") { current ->
+            matchesMcpReview(current, reviewed.name, reviewed)
+        }
 
     /** Turns installed plugin [pluginId] (name@marketplace) off or on: `[plugins."<id>"] enabled` in config.toml. */
     suspend fun setPluginEnabled(pluginId: String, enabled: Boolean): Result<Unit> = runCatching {
@@ -1753,6 +1813,7 @@ class CodexChatBackend(
                         if (_state.value != CodexState.READY) backendScope.launch { refreshStatus() }
                     }
                     "exited" -> {
+                        invalidateCatalog()
                         // every running turn ended with the process
                         running.clear()
                         publishConversations()
@@ -1812,10 +1873,14 @@ class CodexChatBackend(
             "skills/changed" -> refreshSkills(force = false)
             "thread/name/updated" -> if (tid != null) p.str("threadName")?.let { applyTitle(tid, it) }
             "account/rateLimits/updated" -> limitsOf(p.o("rateLimits"))?.let { _rateLimits.value = it }
-            "account/updated" -> backendScope.launch { refreshAccount() }
+            "account/updated" -> {
+                invalidateCatalog()
+                backendScope.launch { refreshAccount() }
+            }
             "account/login/completed" -> {
                 if (_login.value?.loginId == p.str("loginId")) _login.value = null
                 if (p.str("success") == "true") {
+                    invalidateCatalog()
                     _toasts.tryEmit("Signed in to Codex")
                     backendScope.launch { refreshAccount(); refreshModels(); refreshThreads() }
                 } else p.str("error")?.takeIf { it != "Login was not completed" }?.let { _toasts.tryEmit("Codex sign-in failed: $it") }
@@ -2063,5 +2128,18 @@ class CodexChatBackend(
             ai.antigem.data.remote.SlashCommandItem("mcp", "/mcp", L.agent.codexChatBackend.mcpServersCodexCanUse, "app"),
             ai.antigem.data.remote.SlashCommandItem("new", "/new", L.agent.codexChatBackend.startANewCodexChat, "app")
         )
+    }
+}
+
+internal fun isMcpPathSegment(name: String): Boolean = name.matches(Regex("[A-Za-z0-9_-]+"))
+
+internal fun matchesMcpReview(
+    current: JsonObject, name: String, reviewed: CodexChatBackend.McpServer?,
+    sameEndpoint: ((String?) -> Boolean)? = null
+): Boolean {
+    if (!isMcpPathSegment(name)) return false
+    if (reviewed != null) return sameEndpoint == null && reviewed.name == name && current[name] == reviewed.config
+    return current.none { (key, value) ->
+        key.trim().equals(name, ignoreCase = true) || sameEndpoint?.invoke(value.obj().str("url")) == true
     }
 }

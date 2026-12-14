@@ -186,6 +186,7 @@ object JarvisPreferences {
     val announceUsageLow = pref("announce_usage_low", false)
 
     // ---- manager (tasks Jarvis runs in their own chats)
+    val autoTaskModel = pref("auto_task_model", false)
     /** Task news (done, failed, stuck, questions): "model" (Jarvis reads it and decides what to say or do) or "speak" (just announce). */
     val eventRouting = pref("event_routing", "model")
     /** Approvals inside tasks: "policy" (the approval rules below, asking you by voice) or "jarvis" (Jarvis decides from the task's goal; risky ones still ask you). */

@@ -66,10 +66,15 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.zIndex
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -367,6 +372,47 @@ private fun BoxScope.ChatJumpButton(
 }
 
 
+
+@Composable
+private fun VibeChatTitle(title: String) {
+    val accent = MaterialTheme.colorScheme.primary
+    BoxWithConstraints {
+        // Leave the whole title slot to the text in narrow windows and at large font scales.
+        val showMark = maxWidth >= 30.dp + with(LocalDensity.current) { 80.sp.toDp() }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            if (showMark) {
+                Spacer(Modifier.size(24.dp, 22.dp).drawWithCache {
+                    // Vibe's 40 × 36 mark is decorative. The parent exposes the chat heading.
+                    val x = size.width / 40f
+                    val y = size.height / 36f
+                    val mark = Path().apply {
+                        moveTo(3 * x, 7 * y)
+                        lineTo(13 * x, 30 * y)
+                        lineTo(24 * x, 5 * y)
+                        moveTo(18 * x, 21 * y)
+                        lineTo(23 * x, 30 * y)
+                        lineTo(36 * x, 4 * y)
+                        moveTo(3 * x, 18 * y)
+                        lineTo(7 * x, 18 * y)
+                        moveTo(29 * x, 18 * y)
+                        lineTo(37 * x, 18 * y)
+                    }
+                    val stroke = Stroke(width = 4 * x, cap = StrokeCap.Round, join = StrokeJoin.Round)
+                    onDrawBehind { drawPath(mark, accent, style = stroke) }
+                })
+                Spacer(Modifier.width(6.dp))
+            }
+            Text(
+                text = title,
+                fontSize = 16.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+}
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
@@ -2271,14 +2317,7 @@ fun ChatScreen(
                                     if (canPinTitle) onLongClick(label = L.common.addToHomeScreen) { titleMenuOpen = true; true }
                                 }
                             ) { chatTitle ->
-                                Text(
-                                    text = chatTitle,
-                                    fontSize = 16.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
+                                VibeChatTitle(chatTitle)
                             }
                             DropdownMenu(expanded = titleMenuOpen, onDismissRequest = { titleMenuOpen = false }) {
                                 DropdownMenuItem(
@@ -2299,7 +2338,7 @@ fun ChatScreen(
                                         .a11yMinTouchTarget(LocalTalkBackOn.current && (!isChatStarted || showStatusDot))
                                         .widthIn(max = 150.dp)
                                         .clip(RoundedCornerShape(50))
-                                        .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f))
+                                        .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.10f))
                                         // nothing to open (chat started, no status dot): plain text for TalkBack, not a "disabled" button
                                         .then(
                                             if (!isChatStarted || showStatusDot) Modifier.clickable(
@@ -2407,7 +2446,7 @@ fun ChatScreen(
                                         text = displayedProjectName,
                                         fontSize = 12.sp,
                                         fontWeight = FontWeight.Medium,
-                                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = if (isChatStarted) 0.65f else 0.8f),
+                                        color = MaterialTheme.colorScheme.onSurface,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
                                         modifier = Modifier.weight(1f, fill = false)

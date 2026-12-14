@@ -76,7 +76,10 @@ fun JarvisPanel(onTalk: () -> Unit, onNoticeAction: (String) -> Unit, floating: 
     var input by remember { mutableStateOf("") }
     val listState = rememberLazyListState()
     // the voice chat's tasks (the Jarvis text chats show theirs on their own strip)
-    val shownTasks = tasks.filter { JarvisManagers.ownerOrVoice(it.owner) == JarvisManagers.VOICE }.take(12)
+    val voiceTasks = tasks.filter { JarvisManagers.ownerOrVoice(it.owner) == JarvisManagers.VOICE }
+    val activeCount = voiceTasks.count { it.active }
+    var allTasksShown by remember { mutableStateOf(false) }
+    val shownTasks = if (allTasksShown) voiceTasks else voiceTasks.take(12)
     // the list ends with the newest line: open there, and follow new lines
     val itemCount = (if (shownTasks.isNotEmpty()) 1 + shownTasks.size else 0) + 1 + log.size + 1
     LaunchedEffect(log.size) { listState.scrollToItem(itemCount - 1) }
@@ -111,7 +114,7 @@ fun JarvisPanel(onTalk: () -> Unit, onNoticeAction: (String) -> Unit, floating: 
             // ---- header
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.size(42.dp), contentAlignment = Alignment.Center) {
-                    if (phase == Phase.IDLE || phase == Phase.OFF) IdleOrb(42.dp, shownTasks.count { it.active }, false) else JarvisOrb(phase, 0.3f, 42.dp)
+                    if (phase == Phase.IDLE || phase == Phase.OFF) IdleOrb(42.dp, activeCount, false) else JarvisOrb(phase, 0.3f, 42.dp)
                 }
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
@@ -153,8 +156,11 @@ fun JarvisPanel(onTalk: () -> Unit, onNoticeAction: (String) -> Unit, floating: 
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             SectionTitle(L.jarvis.panel.tasks, Modifier.weight(1f))
                             if (shownTasks.any { !it.active }) {
-                                Text(L.jarvis.panel.clearFinished, color = Cyan, fontSize = 12.sp, modifier = Modifier.clip(RoundedCornerShape(50)).clickable(role = Role.Button) { JarvisTasks.clearFinished() }.padding(horizontal = 8.dp, vertical = 4.dp))
+                                Text(L.jarvis.panel.clearFinished, color = Cyan, fontSize = 12.sp, modifier = Modifier.clip(RoundedCornerShape(50)).clickable(role = Role.Button) { JarvisTasks.clearFinished(JarvisManagers.VOICE) }.padding(horizontal = 8.dp, vertical = 4.dp))
                             }
+                        }
+                        if (voiceTasks.size > 12) {
+                            TaskListToggle(allTasksShown, shownTasks.size, voiceTasks.size) { allTasksShown = !allTasksShown }
                         }
                     }
                     items(shownTasks, key = { "task_${it.id}" }) { t ->
@@ -261,10 +267,7 @@ private fun TaskRow(t: JarvisTasks.Task, onOpen: () -> Unit, onStop: () -> Unit,
         Column(Modifier.weight(1f)) {
             Text(t.title, color = Color.White, fontSize = 13.5.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
             val age = ((System.currentTimeMillis() - t.createdAt) / 60_000).let { if (it < 1) L.common.justNow else if (it < 60) "${it}m" else L.jarvis.panel.valueHValue2M(it / 60, it % 60) }
-            Text(
-                listOf(t.team.takeIf { it.isNotBlank() }, when (t.agent.name) { "AGY" -> L.common.antigravity; "OPENCODE" -> "OpenCode"; "CODEX" -> L.common.codex; else -> L.common.claude }, t.state.label, age, t.note.takeIf { it.isNotBlank() && it != "Working" }).filterNotNull().joinToString(" · "),
-                color = c.copy(alpha = 0.85f), fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis
-            )
+            TaskMetadata(t, age, c.copy(alpha = 0.85f))
         }
         RoundIcon(Icons.Filled.OpenInNew, L.common.open, Color.White.copy(alpha = 0.7f), small = true) { onOpen() }
         if (t.active) RoundIcon(Icons.Filled.Stop, L.common.stop, Danger, small = true) { onStop() }

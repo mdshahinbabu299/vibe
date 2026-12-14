@@ -93,7 +93,7 @@ private data class McpDraft(
     val headers: String = "",
     val command: String = "",
     val env: String = "",
-    val isNew: Boolean = true,
+    val reviewed: CodexChatBackend.McpServer? = null,
     val refreshDeviceId: Boolean = false
 )
 
@@ -135,16 +135,16 @@ private fun stringsOf(o: kotlinx.serialization.json.JsonObject?, key: String): M
 fun CodexMcpPage(backend: CodexChatBackend, onOpenRea: () -> Unit = {}, onOpenReaGroups: () -> Unit = {}) {
     val scope = rememberCoroutineScope()
     var servers by remember { mutableStateOf<List<CodexChatBackend.McpServer>>(emptyList()) }
-    var loading by remember { mutableStateOf(false) }
+    var loading by remember { mutableStateOf(true) }
     var error by remember { mutableStateOf<String?>(null) }
     var draft by remember { mutableStateOf<McpDraft?>(null) }
     var choosePlugin by remember { mutableStateOf(false) }
-    var showReaDialog by remember { mutableStateOf(false) }
+    var reaReview by remember { mutableStateOf<List<CodexChatBackend.McpServer>?>(null) }
     var toggling by remember { mutableStateOf<String?>(null) } // server being turned off or on
 
     suspend fun reload() {
         loading = true
-        backend.mcpList().onSuccess { servers = it; error = null }.onFailure { error = it.message }
+        backend.mcpList().onSuccess { servers = it; error = null }.onFailure { error = it.message ?: L.common.failed }
         loading = false
     }
     LaunchedEffect(Unit) { reload() }
@@ -175,27 +175,29 @@ fun CodexMcpPage(backend: CodexChatBackend, onOpenRea: () -> Unit = {}, onOpenRe
         CodexMcpPreset(L.codex.mcp.customServer, L.codex.mcp.anyRemoteHttpOrLocalCommand, Icons.Outlined.Add, CodexAccent, McpDraft())
     ).filterNotNull()
     // REA servers: local servers running the rea-mcp launcher (name → env)
-    val reaServers = servers.mapNotNull { srv ->
+    val reaSnapshot = reaReview ?: servers
+    val reaServers = reaSnapshot.mapNotNull { srv ->
         val command = srv.config.str("command")
         if (!ai.antigem.data.rea.ReaManager.isReaCommand(command)) return@mapNotNull null
         srv.name to stringsOf(srv.config, "env")
     }.toMap()
-    if (showReaDialog) ai.antigem.ui.settings.ReaServerDialog(
+    if (reaReview != null) ai.antigem.ui.settings.ReaServerDialog(
         agent = "Codex",
         existing = reaServers,
-        takenNames = servers.map { it.name }.toSet(),
+        takenNames = reaSnapshot.map { it.name }.toSet(),
         canReplace = true,
-        onDismiss = { showReaDialog = false },
+        onDismiss = { reaReview = null },
         onSave = { name, env ->
-            showReaDialog = false
+            reaReview = null
             scope.launch {
-                backend.addLocalMcp(name, listOf(ai.antigem.data.rea.ReaManager.LAUNCHER), env)
+                val reviewed = reaSnapshot.find { it.name == name && name in reaServers }
+                backend.addLocalMcp(name, listOf(ai.antigem.data.rea.ReaManager.LAUNCHER), env, reviewed)
                     .onSuccess { AppToastHelper.showToast("$name saved", ChatToastType.SUCCESS); reload() }
                     .onFailure { AppToastHelper.showToast(L.codex.mcp.couldNotSaveMessage(it.message), ChatToastType.ERROR) }
             }
         },
-        onOpenRea = { showReaDialog = false; onOpenRea() },
-        onOpenGroups = { showReaDialog = false; onOpenReaGroups() }
+        onOpenRea = { reaReview = null; onOpenRea() },
+        onOpenGroups = { reaReview = null; onOpenReaGroups() }
     )
     if (choosePlugin) ai.antigem.ui.settings.WebViewExtensionMcpPicker(onDismiss = { choosePlugin = false }) { extension ->
         val m = ai.antigem.ui.browser.BrowserExtensionManager.instance
@@ -244,7 +246,7 @@ fun CodexMcpPage(backend: CodexChatBackend, onOpenRea: () -> Unit = {}, onOpenRe
                                 modifier = Modifier.weight(1f).fillMaxHeight()
                             ) {
                                 when {
-                                    isRea -> showReaDialog = true
+                                    isRea -> reaReview = servers
                                     d == null -> choosePlugin = true
                                     else -> draft = d
                                 }
@@ -254,6 +256,11 @@ fun CodexMcpPage(backend: CodexChatBackend, onOpenRea: () -> Unit = {}, onOpenRe
                     }
                 }
             }
+        }
+
+        McpCatalogCard(servers, ready = !loading && error == null) { entry, name ->
+            backend.addRemoteMcp(name, entry.url, emptyMap(), sameEndpoint = entry::sameEndpoint).getOrThrow()
+            reload()
         }
 
         ClaudeCard {
@@ -299,7 +306,7 @@ fun CodexMcpPage(backend: CodexChatBackend, onOpenRea: () -> Unit = {}, onOpenRe
                         onCheckedChange = { on ->
                             toggling = srv.name
                             scope.launch {
-                                backend.setMcpEnabled(srv.name, on)
+                                backend.setMcpEnabled(srv, on)
                                     .onSuccess { AppToastHelper.showToast(if (on) L.codex.mcp.nameTurnedOnNewChatsStart(srv.name) else L.codex.mcp.nameTurnedOffNewChatsWont(srv.name), ChatToastType.SUCCESS) }
                                     .onFailure { AppToastHelper.showToast(L.codex.mcp.couldNotChangeNameError(srv.name, it.message.orEmpty()), ChatToastType.ERROR) }
                                 reload()
@@ -317,11 +324,11 @@ fun CodexMcpPage(backend: CodexChatBackend, onOpenRea: () -> Unit = {}, onOpenRe
                             command = (listOfNotNull(c.str("command")) + c.a("args").orEmpty().map { (it as? JsonPrimitive)?.content.orEmpty() })
                                 .joinToString(" ") { if (it.contains(' ')) "\"$it\"" else it },
                             env = stringsOf(c, "env").entries.joinToString("\n") { "${it.key}=${it.value}" },
-                            isNew = false
+                            reviewed = srv
                         ) else McpDraft(
                             name = srv.name, url = url,
                             headers = lines(if (deviceIdOutdated) McpDeviceId.withCurrentHeader(headers, deviceId) else headers),
-                            isNew = false, refreshDeviceId = deviceIdOutdated
+                            reviewed = srv, refreshDeviceId = deviceIdOutdated
                         )
                     }) { Text(L.common.edit) }
                     IconButton(onClick = {
@@ -345,10 +352,15 @@ fun CodexMcpPage(backend: CodexChatBackend, onOpenRea: () -> Unit = {}, onOpenRe
                 val r = if (saved.remote) {
                     val url = saved.url.trim()
                     val entered = parsePairs(saved.headers, ':')
-                    val headers = if (d.refreshDeviceId) McpDeviceId.editedHeaders(url, entered, deviceId) else entered
-                    if (d.refreshDeviceId && url == d.url.trim()) backend.updateMcpHeaders(name, d.url, headers)
-                    else backend.addRemoteMcp(name, url, headers)
-                } else backend.addLocalMcp(name, splitCommand(saved.command), parsePairs(saved.env, '='))
+                    val headers = when {
+                        d.refreshDeviceId -> McpDeviceId.editedHeaders(url, entered, deviceId)
+                        McpDeviceId.isAppEndpoint(d.url) && !McpDeviceId.isAppEndpoint(url) ->
+                            entered.filterKeys { !McpDeviceId.isHeader(it) }
+                        else -> entered
+                    }
+                    if (d.refreshDeviceId && d.reviewed != null && url == d.url.trim()) backend.updateMcpHeaders(d.reviewed, headers)
+                    else backend.addRemoteMcp(name, url, headers, d.reviewed)
+                } else backend.addLocalMcp(name, splitCommand(saved.command), parsePairs(saved.env, '='), d.reviewed)
                 r.onSuccess {
                     AppToastHelper.showToast("${saved.name.trim()} saved", ChatToastType.SUCCESS)
                     draft = null
@@ -368,14 +380,14 @@ private fun McpServerDialog(initial: McpDraft, onDismiss: () -> Unit, onSave: (M
     val ok = nameOk && if (d.remote) d.url.trim().let { it.startsWith("http://") || it.startsWith("https://") } else splitCommand(d.command).isNotEmpty()
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(if (initial.isNew) L.codex.mcp.addAnMcpServer else L.codex.mcp.editName(initial.name), fontWeight = FontWeight.Bold) },
+        title = { Text(if (initial.reviewed == null) L.codex.mcp.addAnMcpServer else L.codex.mcp.editName(initial.name), fontWeight = FontWeight.Bold) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 if (initial.refreshDeviceId && d.remote && McpDeviceId.isAppEndpoint(d.url)) {
                     Text(L.settings.mcpDeviceId.saveHint, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(bottom = 8.dp))
                 }
                 OutlinedTextField(
-                    d.name, { d = d.copy(name = it) }, label = { Text(L.common.name) }, singleLine = true, enabled = initial.isNew,
+                    d.name, { d = d.copy(name = it) }, label = { Text(L.common.name) }, singleLine = true, enabled = initial.reviewed == null,
                     isError = d.name.isNotBlank() && !nameOk, modifier = Modifier.fillMaxWidth()
                 )
                 Spacer(Modifier.height(8.dp))
@@ -405,4 +417,89 @@ private fun McpServerDialog(initial: McpDraft, onDismiss: () -> Unit, onSave: (M
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text(L.common.cancel) } }
     )
+}
+
+@Composable
+private fun McpCatalogCard(
+    servers: List<CodexChatBackend.McpServer>,
+    ready: Boolean,
+    onSave: suspend (CodexMcpCatalogEntry, String) -> Unit
+) {
+    val scope = rememberCoroutineScope()
+    var query by remember { mutableStateOf("") }
+    var review by remember { mutableStateOf<Pair<CodexMcpCatalogEntry, String>?>(null) }
+    var saving by remember { mutableStateOf(false) }
+    var failure by remember { mutableStateOf<String?>(null) }
+    val results = codexMcpCatalog.filter { it.matches(query) }
+    ClaudeCard {
+        Text(
+            L.codex.plugins.discover, fontWeight = FontWeight.Bold, fontSize = 14.sp,
+            modifier = Modifier.searchableSetting(
+                SettingsSection.CODEX_PAGE, L.codex.plugins.discover,
+                keywords = "catalog documentation OpenAI Microsoft Learn AWS Knowledge", page = "MCP"
+            )
+        )
+        Text(L.codex.mcp.catalogAccess, style = MaterialTheme.typography.bodySmall)
+        OutlinedTextField(
+            value = query, onValueChange = { query = it }, singleLine = true,
+            label = { Text(L.common.search) },
+            modifier = Modifier.fillMaxWidth().searchableSetting(
+                SettingsSection.CODEX_PAGE, L.common.search, keywords = "MCP catalog docs", page = "MCP"
+            )
+        )
+        if (results.isEmpty()) Text(L.files.fileExplorer.noMatches, Modifier.padding(top = 8.dp))
+        results.forEach { entry ->
+            val added = servers.any { entry.sameEndpoint(it.config.str("url")) }
+            Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(entry.title, fontWeight = FontWeight.SemiBold)
+                    Text(entry.topics, style = MaterialTheme.typography.bodySmall)
+                }
+                TextButton(
+                    enabled = ready && !added && !saving,
+                    onClick = {
+                        failure = null
+                        review = entry to entry.availableName(servers.map { it.name })
+                    }
+                ) { Text(if (added) L.common.added else L.settings.egm.review) }
+            }
+        }
+    }
+    review?.let { (entry, name) ->
+        AlertDialog(
+            onDismissRequest = { if (!saving) review = null },
+            title = { Text(entry.title) },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("${L.common.name}: $name")
+                    Text(entry.url, fontFamily = FontFamily.Monospace)
+                    Text(L.codex.mcp.catalogConsent)
+                    failure?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                }
+            },
+            confirmButton = {
+                Button(enabled = ready && !saving, onClick = {
+                    if (saving) return@Button
+                    saving = true
+                    failure = null
+                    scope.launch {
+                        try {
+                            onSave(entry, name)
+                            review = null
+                            AppToastHelper.showToast(entry.title + " · " + L.common.added, ChatToastType.SUCCESS)
+                        } catch (e: kotlinx.coroutines.CancellationException) {
+                            throw e
+                        } catch (e: Exception) {
+                            failure = L.codex.mcp.couldNotSaveMessage(e.message)
+                        } finally {
+                            saving = false
+                        }
+                    }
+                }) { Text(if (saving) L.common.saving else L.common.save) }
+            },
+            dismissButton = {
+                TextButton(enabled = !saving, onClick = { review = null }) { Text(L.common.cancel) }
+            }
+        )
+    }
 }
